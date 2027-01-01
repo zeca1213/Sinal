@@ -1,7 +1,8 @@
 {
- "version": "1.9.157",
- "versionCode": 166,
+ "version": "1.9.158",
+ "versionCode": 167,
+ "minVersion": "1.9.158",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Senhas por perfil com primeiro acesso, saida do Kids com a senha de qualquer adulto, botao de Adm para zerar senha, tela Listas liberada para os perfis (menos Kids) com lista padrao por perfil e trava de acesso no site.",
- "size": "398 KB"
+ "notes": "QR em janela so dele (o branco do QR sem a tela de listas atras), link do QR abre a lista sem pedir o codigo do site, aviso de erro fica na tela ate fechar, e atualizacao obrigatoria quando a versao instalada for menor que a minima.",
+ "size": "401 KB"
 }
