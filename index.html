@@ -236,6 +236,17 @@
      perfis vinha depois no HTML). */
   #pin{z-index:150}
   #sec{z-index:145}
+  /* 1.9.158: a janela de erro tem que ficar na frente de tudo, inclusive do "Suas
+     listas" (#modal), que vem depois no HTML e cobria o aviso de erro do QR. */
+  #errdlg{z-index:240}
+  /* 1.9.158: a janela do QR tem que caber na tela de 352 px: QR menor e texto curto */
+  #qrf .sheet{max-width:380px;padding:12px 16px}
+  #qrf h2{font-size:17px;margin:0 0 2px}
+  #qrf .sub{font-size:12px;margin:0 0 6px}
+  #qrf .qrbox{padding:6px;margin:0;gap:4px}
+  #qrf .qrbox svg{width:148px;height:148px}
+  #qrf .qrbox p{font-size:11px;line-height:1.25}
+  #errdlg .sheet{max-height:calc(100% - 12px);overflow:auto}
   /* 1.9.47: a pergunta de seguranca tem que caber na tela de 352 px */
   #sec .sheet{max-height:calc(100% - 10px);overflow-y:auto}
   #sec .pitem{padding:6px 10px;margin-bottom:4px}
@@ -243,8 +254,12 @@
   #sec .plist{margin-bottom:8px}
   #sec .field{margin:6px 0 8px}
   #sec .row{margin-top:4px}
-  .modal{position:fixed;top:0;right:0;bottom:0;left:0;z-index:70;background:rgba(4,5,7,.72);backdrop-filter:blur(6px);
+  .modal{position:fixed;top:0;right:0;bottom:0;left:0;z-index:70;background:rgba(4,5,7,.82);
     display:flex;align-items:flex-end;justify-content:center;padding:0}
+  /* 1.9.158: o desfoque do fundo (backdrop-filter) so em tela grande. No aparelho dele
+     (rk3566, WebView 83) o desfoque era recalculado a cada repintura do que estava
+     atras e o painel de senha piscava/engasgava. Em tela grande o custo e' baixo. */
+  @media (min-width:1000px){ .modal{background:rgba(4,5,7,.72);backdrop-filter:blur(6px)} }
   @media (min-width:640px){ .modal{align-items:center;padding:24px} }
   .sheet{width:100%;max-width:560px;max-height:88vh;overflow:auto;background:var(--surface);
     border:1px solid var(--line);border-radius:20px 20px 0 0;padding:22px;box-shadow:var(--shadow)}
@@ -1038,6 +1053,16 @@
   </div>
 </div>
 
+<div class="modal" id="errdlg" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="errTitle">
+    <h2 id="errTitle">Deu um erro</h2>
+    <p class="sub">Anote ou fotografe este texto. Ele fica aqui até você fechar.</p>
+    <div id="errBody" style="white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.4;background:#0d1119;border:1px solid var(--line);border-radius:10px;padding:10px;max-height:150px;overflow:auto"></div>
+    <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn primary" id="errClose">Fechar</button>
+    </div>
+  </div>
+</div>
 <div class="modal" id="upd" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="updTitle">
     <h2 id="updTitle">Atualização disponível</h2>
@@ -1270,7 +1295,7 @@
   'use strict';
 
   var BR_LIST = 'https://iptv-org.github.io/iptv/countries/br.m3u';
-  window.SINAL_VER = '1.9.157';
+  window.SINAL_VER = '1.9.158';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -3122,6 +3147,10 @@
   var UPD_JSON = 'versao.json';
   var UPD_INFO = null;
   var UPD_T = 0;
+  /* 1.9.158 (pedido dele): atualizacao obrigatoria. Se o versao.json trouxer
+     "minVersion" maior que a versao instalada, o aviso nao pode ser dispensado e o
+     app fica bloqueado ate instalar. */
+  var UPD_MAND = false;
   function updVerNum(v) {
     var m = String(v || '').match(/(\d+)\.(\d+)\.(\d+)/);
     if (!m) return 0;
@@ -3132,6 +3161,12 @@
     try { return localStorage.getItem(updSkipKey()) === String(v || ''); } catch (e) { return false; }
   }
   function updClose(remember) {
+    if (UPD_MAND) {
+      try { diag('upd:fecha', 'obrigatoria, nao fecha'); } catch (eMU) {}
+      var gb = $('updGo');
+      if (gb) { try { gb.focus(); } catch (eMG) {} }
+      return;
+    }
     var el = $('upd');
     if (el) el.hidden = true;
     if (remember && UPD_INFO && UPD_INFO.version) {
@@ -3141,15 +3176,21 @@
     var f = document.querySelector('#grid .bsearch') || document.querySelector('#tiles .tile') || document.getElementById('barSearch');
     if (f) { try { f.focus(); } catch (e3) {} }
   }
-  function updOpen(info) {
+  function updOpen(info, obrig) {
     UPD_INFO = info || null;
     if (!UPD_INFO) return;
     var el = $('upd');
     if (!el) return;
+    UPD_MAND = !!obrig;
+    var tit = $('updTitle');
+    var later = $('updLater');
+    if (tit) tit.textContent = UPD_MAND ? 'Atualização obrigatória' : 'Atualização disponível';
+    if (later) later.hidden = UPD_MAND;
     var msg = $('updMsg');
     var fine = $('updFine');
     var nota = String(UPD_INFO.notes || '').trim();
-    if (msg) msg.textContent = 'Versão ' + UPD_INFO.version + ' disponível. A sua é ' + (window.SINAL_VER || '?') + '.' + (nota ? ' ' + nota : '');
+    if (msg) msg.textContent = (UPD_MAND ? 'Esta versão do Sinal precisa ser atualizada para continuar funcionando. ' : '') +
+      'Versão ' + UPD_INFO.version + ' disponível. A sua é ' + (window.SINAL_VER || '?') + '.' + (nota ? ' ' + nota : '');
     if (fine) fine.textContent = UPD_INFO.size ? ('Arquivo: ' + UPD_INFO.size) : '';
     el.hidden = false;
     try { diag('upd:abre', String(UPD_INFO.version)); } catch (e) {}
@@ -3187,8 +3228,11 @@
     }).then(function (j) {
       if (!j || !j.version) return;
       var tem = updVerNum(window.SINAL_VER), novo = updVerNum(j.version);
-      try { diag('upd:checa', 'aqui ' + window.SINAL_VER + ' · site ' + j.version); } catch (e0) {}
-      if (novo > tem && !updSkipped(j.version)) updOpen(j);
+      var minV = updVerNum(j.minVersion || j.min || '');
+      var obrig = !!(minV && tem < minV);
+      try { diag('upd:checa', 'aqui ' + window.SINAL_VER + ' · site ' + j.version + (obrig ? ' · obrigatoria' : '')); } catch (e0) {}
+      if (obrig) { updOpen(j, true); return; }
+      if (novo > tem && !updSkipped(j.version)) updOpen(j, false);
     }).catch(function (e) {
       try { diag('upd:erro', String((e && e.message) || e).slice(0, 60)); } catch (e1) {}
     });
@@ -6808,7 +6852,9 @@
     var fg = $('pinForgot');
     if (fg) fg.hidden = !(mode === 'enter' && secExists());
     $('pin').hidden = false;
-    setTimeout(function () { var f = document.querySelector('#pinKeys .btn'); if (f) { try { f.focus(); } catch (e) {} } }, 60);
+    /* 1.9.158: foco imediato. O atraso de 60 ms fazia o painel aparecer e "pular"
+       uma vez logo depois de abrir. */
+    try { var fK = document.querySelector('#pinKeys .btn'); if (fK) fK.focus(); } catch (ePK) {}
   }
   function closePin() {
     PINBUF = ''; PINFIRST = ''; PINCHECK = null; PINSET = null;
@@ -9428,12 +9474,29 @@
     return msg;
   }
 
-  function toast(text) {
+  function toast(text, ms) {
     var t = document.createElement('div');
     t.className = 'toast';
     t.textContent = text;
     document.body.appendChild(t);
-    setTimeout(function () { t.remove(); }, 2600);
+    /* 1.9.158 (ele: "a mensagem some rapido demais"): erro pode pedir mais tempo */
+    setTimeout(function () { t.remove(); }, Number(ms) || 2600);
+  }
+  /* 1.9.158: janela de erro que fica na tela ate ele fechar. Mostra o texto COMPLETO
+     (util quando o erro do aparelho vem em ingles e cortado) e tambem grava no
+     Diagnostico, na linha erro:*. */
+  function showErro(titulo, texto) {
+    var txt = String(texto == null ? '' : texto);
+    try { diag('erro', String(titulo || 'erro') + ' · ' + txt.replace(/\s+/g, ' ').slice(0, 160)); } catch (eE0) {}
+    var el = $('errdlg');
+    if (!el) { toast(String(titulo || 'Erro') + ': ' + txt, 12000); return; }
+    var t1 = $('errTitle'), b1 = $('errBody');
+    if (t1) t1.textContent = String(titulo || 'Deu um erro');
+    if (b1) b1.textContent = txt;
+    el.hidden = false;
+    var c1 = $('errClose');
+    if (c1) c1.onclick = function () { el.hidden = true; };
+    if (state.tv) setTimeout(function () { if (c1) { try { c1.focus(); } catch (eE1) {} } }, 50);
   }
 
   /* ---------------- events ---------------- */
@@ -10327,6 +10390,14 @@
       var ae = document.activeElement;
       var typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
 
+      /* 1.9.158: atualizacao obrigatoria aberta = teclado nao mexe no app por tras.
+         So o proprio aviso responde (setas dentro dele, OK no "Baixar e instalar"). */
+      if (UPD_MAND && $('upd') && !$('upd').hidden && !(ae && ae.closest && ae.closest('#upd'))) {
+        e.preventDefault();
+        var ub2 = $('updGo');
+        if (ub2) { try { ub2.focus(); } catch (eUB2) {} }
+        return;
+      }
       if (k === 'back' && $('upd') && !$('upd').hidden) { e.preventDefault(); updClose(true); return; }
       if (k === 'back' && $('bSearchBar') && !$('bSearchBar').hidden) {
         e.preventDefault();
@@ -10999,6 +11070,8 @@
      'exit' so quando nao ha nada aberto. Chamado pelo app Android. */
   window.__sinalBack = function () {
     try {
+      /* 1.9.158: com atualizacao obrigatoria na frente, Voltar nao fecha nem sai */
+      if (UPD_MAND && $('upd') && !$('upd').hidden) { try { var ug = $('updGo'); if (ug) ug.focus(); } catch (eUB) {} return 'handled'; }
       if ($('gate') && !$('gate').hidden) { hideGate(); return 'handled'; }
       if ($('pin') && !$('pin').hidden) { closePin(); return 'handled'; }
       if ($('who') && !$('who').hidden) {
@@ -11688,7 +11761,15 @@
   var acct = { user: '', token: '', device: '', keyB64: '', rev: 0, updatedAt: 0, lastSync: 0, err: '', busy: false, devices: [], pulled: false };
   var syncTimer = 0, pairPoll = 0, pairToken = '', pairCode = '';
 
-  function srv() { try { return localStorage.getItem(K_SRV) || DEFAULT_SRV; } catch (e) { return DEFAULT_SRV; } }
+  function srv() {
+    /* 1.9.158: se o endereco guardado no aparelho nao for um endereco valido (resto de
+       teste antigo), vale o endereco fixo do rele. Era isso que virava "Failed to fetch"
+       no QR e na sincronizacao. */
+    var v = '';
+    try { v = String(localStorage.getItem(K_SRV) || '').trim(); } catch (e) { v = ''; }
+    if (/^https?:\/\/[^\s]+/i.test(v)) return v.replace(/\/+$/, '');
+    return DEFAULT_SRV;
+  }
 
   function syncOn() { var u = ''; try { u = srv(); } catch (e) {} return /^https?:\/\//i.test(String(u || '').trim()); }
 
@@ -11721,19 +11802,39 @@
     };
   }
 
+  /* 1.9.158 (ele: "failed to fetch" ao tocar em abrir QR, no proprio app): a WebView
+     dele nao consegue falar com o rele por fetch. Quando o fetch falha, a mesma chamada
+     vai pelo leitor nativo do app (fora da WebView), que nao passa por CORS. */
   function api(path, opt) {
     opt = opt || {};
     var h = { 'content-type': 'application/json' };
     if (opt.auth !== false && acct.token) h.authorization = 'Bearer ' + acct.token;
-    return fetch(srv() + path, {
-      method: opt.method || (opt.body ? 'POST' : 'GET'),
-      headers: h,
-      body: opt.body ? JSON.stringify(opt.body) : undefined
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok) { var e = new Error(j.error || ('http ' + r.status)); e.status = r.status; e.data = j; throw e; }
-        return j;
-      });
+    var method = opt.method || (opt.body ? 'POST' : 'GET');
+    var body = opt.body ? JSON.stringify(opt.body) : '';
+    var url = srv() + path;
+    function parse(status, text) {
+      var j = {};
+      try { j = text ? JSON.parse(text) : {}; } catch (eP) { j = {}; }
+      if (status >= 400) { var er = new Error(j.error || ('http ' + status)); er.status = status; er.data = j; throw er; }
+      return j;
+    }
+    return fetch(url, { method: method, headers: h, body: body || undefined }).then(function (r) {
+      return r.text().then(function (t) { return parse(r.status, t); });
+    }).catch(function (e0) {
+      var nat = window.SinalLog;
+      window.__lastApiPath = 'fetch falhou (' + String((e0 && e0.message) || e0).slice(0, 60) + ')';
+      if (nat && typeof nat.httpJson === 'function') {
+        try { diag('api:nativo', (path || '').slice(0, 30)); } catch (eD) {}
+        window.__lastApiPath += ' · tentando leitor nativo';
+        return apiJsonNative(method, url, body, h, 20000).then(function (t) {
+          window.__lastApiPath += ' · nativo ok';
+          return parse(200, t);
+        }).catch(function (e1) {
+          window.__lastApiPath += ' · nativo falhou: ' + String((e1 && e1.message) || e1).slice(0, 120);
+          throw e1;
+        });
+      }
+      throw e0;
     });
   }
 
@@ -13542,7 +13643,18 @@
       }
     }
   }
+  /* 1.9.158: janela na frente = nao redesenhar a home por baixo (era o que fazia o
+     painel de senha piscar: o relogio/rodape da home eram reescritos com a janela aberta). */
+  function sheetOnTop() {
+    var ids = ['pin', 'sec', 'who', 'prof', 'gate', 'cfg', 'acct', 'modal', 'fam', 'plPick', 'tvadd'];
+    for (var i = 0; i < ids.length; i++) {
+      var e = $(ids[i]);
+      if (e && !e.hidden) return true;
+    }
+    return false;
+  }
   function renderHomeChrome() {
+    try { if (sheetOnTop()) return; } catch (eHCs) {}
     var clk = $('homeClock');
     if (clk) {
       var d = new Date();
@@ -14529,6 +14641,33 @@
       (i.max ? ' · ' + i.max + (i.max === 1 ? ' conexão' : ' conexões') : '');
   }
 
+  /* 1.9.158 (pedido dele): ao abrir o QR, some tudo e fica SO o branco do QR. A tela
+     "Suas listas" saia por baixo e ficava misturada. */
+  function showQrFull() {
+    var el = $('qrf');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'qrf';
+      el.className = 'modal';
+      el.hidden = true;
+      el.setAttribute('style', 'z-index:210');
+      el.innerHTML = '<div class="sheet" style="max-width:430px;text-align:center">' +
+        '<h2 style="margin:0 0 4px">Leia o QR com a câmera do celular</h2>' +
+        '<p class="sub" style="margin:0 0 4px">Preencha a lista no celular. Ela vem sozinha para este aparelho.</p>' +
+        '<p class="fine" style="margin:0 0 8px">O código de 6 dígitos é só para conferir: não precisa digitar em lugar nenhum.</p>' +
+        '<div id="qrfSlot"></div>' +
+        '<div class="row" style="display:flex;justify-content:center;margin-top:12px">' +
+        '<button class="btn" id="qrfClose">Fechar</button></div></div>';
+      document.body.appendChild(el);
+      var qc = document.getElementById('qrfClose');
+      if (qc) qc.onclick = function () { el.hidden = true; };
+    }
+    var slot = $('qrfSlot'), box = $('qrBox');
+    if (slot && box && box.parentNode !== slot) { try { slot.appendChild(box); } catch (eQM) {} }
+    el.hidden = false;
+    try { var m = $('modal'); if (m) m.hidden = true; } catch (eQM2) {}
+    if (state.tv) setTimeout(function () { var b = $('qrfClose'); if (b) { try { b.focus(); } catch (eQM3) {} } }, 60);
+  }
   function startAddListQR() {
     if (!syncOn()) {
       var qb = $('qrBox');
@@ -14549,6 +14688,7 @@
       box.style.alignItems = ''; box.style.textAlign = '';
       box.setAttribute('data-link', link);
       box.innerHTML = '<p class="fine">Abra o QR com a câmera do celular e preencha a lista lá. O código vale 10 minutos.</p><p class="fine">Código: <b>' + esc(r.short) + '</b></p><div id="qrImg"></div>';
+      showQrFull();
       loadScript('qrcode.js').then(function () {
         try {
           var qr = qrcode(0, 'M'); qr.addData(link); qr.make();
@@ -14563,17 +14703,34 @@
             .then(function (data) {
               addPlaylist({ id: uid(), name: data.name || 'Lista do celular', url: data.url || '' });
               box.hidden = true;
+              try { var qf = $('qrf'); if (qf) qf.hidden = true; } catch (eQF) {}
               toast('Lista recebida do celular');
             }).catch(function () { toast('Não consegui abrir a lista recebida'); });
         }).catch(function () {});
       }, 2500);
-    }).catch(function (e) { toast('Não consegui gerar o QR: ' + e.message); });
+    }).catch(function (e) {
+      var det = 'passo: pedir o codigo do QR ao rele\n' +
+        'endereco: ' + String(srv() || '') + '\n' +
+        'caminho: ' + String((window.__lastApiPath || 'fetch')) + '\n' +
+        'erro: ' + String((e && (e.message || e)) || 'sem detalhe');
+      showErro('Não consegui abrir o QR', det);
+    });
   }
 
   /* lado do celular: pagina aberta pelo QR */
   function openAddList(token) {
     var box = $('addBody');
     if (!box) return;
+    /* 1.9.158 (ele, no celular: o QR abriu "Suas listas" em vez do formulario): a
+       janela "Suas listas" (#modal) vem DEPOIS deste formulario no HTML e tem o mesmo
+       z-index, entao qualquer coisa que a abrisse cobria o formulario do QR. Aqui as
+       outras janelas fecham e o formulario do QR vem para a frente. */
+    try {
+      ['modal', 'plPick', 'acct', 'prof', 'who', 'gate', 'cfg', 'fam', 'tvadd'].forEach(function (id) {
+        var e = $(id); if (e) e.hidden = true;
+      });
+      var ad0 = $('addlist'); if (ad0) ad0.style.zIndex = '220';
+    } catch (eAL0) {}
     document.body.classList.add('addmode');
     var g = $('gate'); if (g) g.hidden = true;
     $('addlist').hidden = false;
@@ -14601,11 +14758,15 @@
       '<div class="field"><label for="alPass">Senha</label><input id="alPass" type="password"></div>' +
       '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap">' +
       '<button class="btn primary" id="alSend">Enviar para a TV</button>' +
+      '<button class="btn" id="alRetry" hidden>Tentar de novo</button>' +
       '<button class="btn ghost" id="alCancel">Cancelar</button></div>' +
       '<p class="fine" id="alMsg"></p>';
     var $i = function (id) { return document.getElementById(id); };
     $i('alCancel').onclick = function () { $('addlist').hidden = true; };
-    $i('alSend').onclick = function () {
+    /* 1.9.158: ele levou "erro de fetch" no celular e nao tinha como tentar de novo sem
+       ler o QR outra vez. Agora o envio e' uma funcao, com botao "Tentar de novo" e
+       mensagens que dizem o que fazer. */
+    var enviar = function () {
       var name = $i('alName').value.trim() || 'Minha lista';
       var url = $i('alUrl').value.trim();
       if (!url && $i('alHost').value.trim() && $i('alUser').value.trim()) {
@@ -14613,6 +14774,11 @@
       }
       if (!url) { $i('alMsg').textContent = 'Preencha o link ou os dados do provedor.'; return; }
       $i('alMsg').textContent = 'Enviando…';
+      if ($i('alRetry')) $i('alRetry').hidden = true;
+      if (!cryptoOK()) {
+        $i('alMsg').textContent = 'Este navegador não deixa mandar a lista com segurança. Abra o link no Chrome ou no Safari.';
+        return;
+      }
       deriveKeyB64(token, 'sinal-pair').then(function (pk) {
         return encJson({ name: name, url: url }, pk);
       }).then(function (wrapped) {
@@ -14620,8 +14786,22 @@
       }).then(function () {
         $i('alMsg').textContent = 'Pronto. A lista já está indo para o aparelho.';
         setTimeout(function () { $('addlist').hidden = true; }, 1600);
-      }).catch(function (e) { $i('alMsg').textContent = 'Não consegui enviar: ' + e.message; });
+      }).catch(function (e) {
+        var m = String((e && e.message) || e || '');
+        var txt;
+        if (/codigo_invalido|expirado/i.test(m)) {
+          txt = 'Este QR venceu (vale 10 minutos). Na TV, toque em "abrir QR" de novo e leia o novo.';
+        } else if (/Failed to fetch|Load failed|NetworkError|network|fetch/i.test(m)) {
+          txt = 'Não consegui falar com o servidor. Confira a internet do celular e toque em "Tentar de novo".';
+        } else {
+          txt = 'Não consegui enviar (' + m + '). Toque em "Tentar de novo".';
+        }
+        $i('alMsg').textContent = txt;
+        if ($i('alRetry')) $i('alRetry').hidden = false;
+      });
     };
+    $i('alSend').onclick = enviar;
+    if ($i('alRetry')) $i('alRetry').onclick = enviar;
   }
 
   /* ---------------- 1.9.157 (item 6): trava de acesso do site publico ----------------
@@ -14637,6 +14817,10 @@
     var host = '';
     try { host = String(location.hostname || '').toLowerCase(); } catch (eWL0) { host = ''; }
     if (host !== WEBLOCK_HOST) return false;
+    /* 1.9.158: link do QR de lista (?addlist=) nao pede o codigo. O codigo da trava e'
+       para entrar no app; esse link e' de uso unico, vale 10 minutos e existe para
+       mandar a lista do celular para a TV - pedir o codigo ali quebrava o QR. */
+    try { if (/[?&]addlist=/.test(location.search)) return false; } catch (eWLa) {}
     try { return WEBLOCK_OK.indexOf(localStorage.getItem(K_WEBLOCK)) < 0; } catch (eWL1) { return true; }
   }
   function webLockHash(txt) {
