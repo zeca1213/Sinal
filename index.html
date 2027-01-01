@@ -11626,7 +11626,9 @@
 
   /* ---------------- conta e sincronizacao ---------------- */
   var K_ACCT = 'sinal.acct.v1', K_KEY = 'sinal.key.v1', K_SRV = 'sinal.srv.v1';
-  var DEFAULT_SRV = '';  /* vazio = sincronizacao desativada: funciona so neste aparelho */
+  /* 1.9.156: rele do QR/sincronizacao (Cloudflare Worker, plano gratis) - ligado em 01/01.
+     Vazio desliga tudo e o app volta a funcionar so neste aparelho. */
+  var DEFAULT_SRV = 'https://sinal-sync.zeca1213.workers.dev';
   var acct = { user: '', token: '', device: '', keyB64: '', rev: 0, updatedAt: 0, lastSync: 0, err: '', busy: false, devices: [], pulled: false };
   var syncTimer = 0, pairPoll = 0, pairToken = '', pairCode = '';
 
@@ -13765,7 +13767,8 @@
 
 
   /* ---------------- listas: atualizacao, informacoes, QR ---------------- */
-  var SINAL_WEB = 'https://natural-recess-c12sy.ship.place/';
+  /* 1.9.156: endereco fixo do site (GitHub Pages). Usado pelo QR e pela checagem de versao. */
+  var SINAL_WEB = 'https://zeca1213.github.io/Sinal/';
 
   function webBase() {
     if (/^https?:/.test(location.protocol)) return location.origin + location.pathname;
