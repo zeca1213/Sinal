@@ -32,6 +32,12 @@ async function pbkdf2(pass, salt, iter) {
 }
 
 const mailOK = u => /^[^@\s]{1,64}@[^@\s]{1,}\.[a-z]{2,}$/.test(u);
+/* 1.9.161: controle de cadastros. O e-mail do admin vem do rele (secret ADMIN_EMAIL),
+   nunca do codigo. Aprovacao previa ligada por padrao: quem se cadastra fica pendente. */
+const adminMail = env => String((env && env.ADMIN_EMAIL) || '').toLowerCase().trim();
+const isAdmin = (env, u) => { const a = adminMail(env); return !!a && u === a; };
+const approvalOn = env => String((env && env.APPROVAL) || 'on').toLowerCase() !== 'off';
+const stOf = usr => (usr && usr.status) || 'active';
 const authOK = a => typeof a === 'string' && /^[A-Za-z0-9+/=]{20,80}$/.test(a);
 
 async function rateHit(KV, key, ttl) {
@@ -51,6 +57,175 @@ async function newSession(KV, u, name) {
   return { token: t, device: dev };
 }
 
+const TMDB_OK = [
+  /^search\/(movie|tv|multi)$/,
+  /^(movie|tv)\/\d+$/,
+  /^(movie|tv)\/\d+\/(videos|recommendations|similar|credits|release_dates|content_ratings)$/,
+  /^tv\/\d+\/season\/\d+$/,
+  /^discover\/(movie|tv)$/,
+  /^trending\/(movie|tv|all)\/(day|week)$/
+];
+const OS_OK = [/^subtitles$/, /^download$/, /^infos\/formats$/];
+
+/* limite por IP na memoria do Worker: nao gasta escrita do KV (o KV gratis tem
+   1.000 escritas por dia, e cada capa gastaria uma) e nao guarda nada em log. */
+const RL = new Map();
+function rateMem(ip, limit) {
+  const min = Math.floor(Date.now() / 60000);
+  const cur = RL.get(ip);
+  if (!cur || cur.min !== min) { RL.set(ip, { min, n: 1 }); if (RL.size > 4000) RL.clear(); return true; }
+  cur.n++;
+  return cur.n <= limit;
+}
+
+function withCors(r) {
+  const out = new Response(r.body, r);
+  out.headers.set('access-control-allow-origin', '*');
+  out.headers.set('access-control-allow-headers', 'content-type,authorization');
+  out.headers.set('access-control-allow-methods', 'GET,POST,PUT,DELETE,OPTIONS');
+  return out;
+}
+
+async function cached(env, req, tag, path, realUrl, ttl, headers) {
+  /* no Node (teste local) nao existe caches.default: segue sem cache */
+  const cache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null;
+  const key = new Request('https://sinal-cache.local/' + tag + '/' + path + '?' + new URL(realUrl).searchParams.toString().replace(String(env.TMDB_KEY || env.OPENSUBS_KEY || ''), 'k'), { method: 'GET' });
+  let hit = cache ? await cache.match(key) : null;
+  if (hit) return withCors(hit);
+  let r;
+  try { r = await fetch(realUrl, { headers }); } catch (e) { return json(502, { error: 'fora' }); }
+  if (!r.ok) return withCors(r);
+  const body = await r.text();
+  const out = new Response(body, { status: 200, headers: { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'public, max-age=' + ttl } });
+  try { if (cache) await cache.put(key, out.clone()); } catch (e) {}
+  return withCors(out);
+}
+
+
+/* ---------- controle de cadastros (1.9.161) ---------- */
+async function devicesByUser(KV) {
+  const out = {};
+  try {
+    const toks = await KV.list({ prefix: 'tok:', limit: 1000 });
+    for (const k of toks.keys) {
+      const v = await KV.get(k.name, 'json');
+      if (!v || !v.u) continue;
+      const cur = out[v.u] || { n: 0, last: 0 };
+      cur.n++;
+      if ((v.created || 0) > cur.last) cur.last = v.created || 0;
+      out[v.u] = cur;
+    }
+  } catch (e) {}
+  return out;
+}
+async function listUsers(KV, dev) {
+  const out = [];
+  let cursor = null;
+  do {
+    const opts = { prefix: 'user:', limit: 1000 };
+    if (cursor) opts.cursor = cursor;
+    const r = await KV.list(opts);
+    for (const k of r.keys) {
+      const usr = await KV.get(k.name, 'json');
+      if (!usr) continue;
+      const u = k.name.slice(5);
+      out.push({ email: u, created: usr.created || 0, status: stOf(usr), devices: (dev[u] || {}).n || 0, lastSeen: (dev[u] || {}).last || 0 });
+    }
+    cursor = r.list_complete ? null : r.cursor;
+  } while (cursor);
+  out.sort((a, b) => (b.created || 0) - (a.created || 0));
+  return out;
+}
+
+/* pagina de administracao: HTML unico, sem nada externo, sem indexacao */
+const ADMIN_HTML = [
+'<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">',
+'<meta name="viewport" content="width=device-width,initial-scale=1">',
+'<meta name="robots" content="noindex,nofollow"><title>Sinal - cadastros</title>',
+'<style>',
+'body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0d12;color:#e8ecf4}',
+'.w{max-width:760px;margin:0 auto;padding:24px 18px 60px}',
+'h1{font-size:20px;margin:0 0 4px}p.sub{color:#93a0b5;margin:0 0 18px;font-size:14px}',
+'label{display:block;font-size:13px;color:#93a0b5;margin:12px 0 4px}',
+'input{width:100%;box-sizing:border-box;height:46px;border-radius:10px;border:1px solid #253044;background:#121722;color:#e8ecf4;padding:0 12px;font-size:16px}',
+'button{height:44px;border-radius:10px;border:0;background:#6c7bff;color:#fff;font-size:15px;font-weight:600;padding:0 16px;margin-top:14px;cursor:pointer}',
+'button.ghost{background:#1a2130;border:1px solid #2a3648;color:#cbd6e6;font-weight:500}',
+'button.rm{background:#3a1c22;border:1px solid #6b2b35;color:#ffb3bd;font-weight:500;margin:0}',
+'button.ok{background:#173a28;border:1px solid #2b6b4a;color:#a8f0c6;font-weight:500;margin:0}',
+'.card{background:#121722;border:1px solid #212b3a;border-radius:12px;padding:12px 14px;margin:10px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}',
+'.card .g{flex:1;min-width:220px}.mail{font-weight:600;word-break:break-all}',
+'.meta{font-size:13px;color:#93a0b5}.pend{border-color:#6b5a2b;background:#1c1a12}',
+'.tag{font-size:12px;padding:2px 8px;border-radius:999px;background:#1a2130;color:#cbd6e6;margin-left:6px}',
+'.tag.p{background:#3a2f12;color:#ffd479}.tag.a{background:#173a28;color:#a8f0c6}',
+'.msg{font-size:14px;margin:10px 0}.erro{color:#ff9aa6}.bom{color:#a8f0c6}',
+'.hide{display:none}',
+'</style></head><body><div class="w">',
+'<h1>Sinal - cadastros</h1><p class="sub">Area do dono do app. Entre com o e-mail e a senha da sua conta.</p>',
+'<div id="login">',
+'<label for="e">E-mail</label><input id="e" type="email" autocapitalize="off" autocomplete="username" placeholder="voce@email.com">',
+'<label for="p">Senha</label><input id="p" type="password" autocomplete="current-password">',
+'<button id="go">Entrar</button><div id="m1" class="msg"></div>',
+'<p class="meta" style="margin-top:20px"><a href="#" id="abrirBoot" style="color:#8f9dff">Primeiro acesso do dono (codigo do rele)</a></p>',
+'<div id="bootBox" class="hide"><label for="be">E-mail do dono</label><input id="be" type="email" autocapitalize="off" placeholder="o e-mail cadastrado no rele">',
+'<label for="bc">Codigo do rele</label><input id="bc" autocapitalize="off">',
+'<label for="bp">Senha nova da conta do dono</label><input id="bp" type="password">',
+'<button id="bgo">Criar ou recuperar a conta do dono</button><div id="m3" class="msg"></div></div></div>',
+'<div id="painel" class="hide">',
+'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px">',
+'<button class="ghost" id="at">Atualizar</button><button class="ghost" id="sair">Sair</button>',
+'<span class="meta" id="quem" style="margin-left:auto"></span></div>',
+'<div id="m2" class="msg"></div><div id="lista"></div></div>',
+'</div><script>',
+'var TOK=sessionStorage.getItem("sinaladm")||"";',
+'function el(i){return document.getElementById(i)}',
+'function msg(i,t,c){var m=el(i);m.className="msg "+(c||"");m.textContent=t||""}',
+'function b64(u8){var s="";for(var i=0;i<u8.length;i++)s+=String.fromCharCode(u8[i]);return btoa(s)}',
+'function verifier(pass,email){var enc=new TextEncoder();',
+' return crypto.subtle.importKey("raw",enc.encode(pass),"PBKDF2",false,["deriveBits"]).then(function(k){',
+'  return crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode("sinal-auth|"+email),iterations:200000,hash:"SHA-256"},k,256);',
+' }).then(function(b){return b64(new Uint8Array(b))})}',
+'function api(path,opt){opt=opt||{};var h={"content-type":"application/json"};if(TOK)h.authorization="Bearer "+TOK;',
+' return fetch(path,{method:opt.method||(opt.body?"POST":"GET"),headers:h,body:opt.body?JSON.stringify(opt.body):undefined}).then(function(r){',
+'  return r.text().then(function(t){var j={};try{j=JSON.parse(t||"{}")}catch(e){};if(r.status>=400){var er=new Error(j.error||("http "+r.status));er.status=r.status;throw er}return j})})}',
+'function entrar(){var email=(el("e").value||"").trim().toLowerCase(),pass=el("p").value||"";',
+' if(!email||pass.length<6){msg("m1","Digite o e-mail e a senha.","erro");return}',
+' msg("m1","Entrando...","");',
+' verifier(pass,email).then(function(v){return api("/api/login",{body:{email:email,auth:v,device:"Admin web"}})}).then(function(r){',
+'  TOK=r.token;sessionStorage.setItem("sinaladm",TOK);el("login").className="hide";el("painel").className="";carregar()',
+' }).catch(function(e){msg("m1",e.message==="pendente"?"Essa conta esta aguardando aprovacao.":e.message==="sem_permissao"?"Essa conta nao e admin.":"Nao entrou: "+e.message,"erro")})}',
+'function quando(t){if(!t)return "-";var d=new Date(t);function z(n){return(n<10?"0":"")+n}',
+' return z(d.getDate())+"/"+z(d.getMonth()+1)+"/"+d.getFullYear()+" "+z(d.getHours())+":"+z(d.getMinutes())}',
+'function carregar(){api("/api/admin/users").then(function(r){',
+'  el("quem").textContent=(r.users||[]).length+" conta(s)";',
+'  var h="";if(!r.users||!r.users.length)h="<p class=\\"meta\\">Nenhuma conta ainda.</p>";',
+'  (r.users||[]).forEach(function(u){',
+'   h+="<div class=\\"card"+(u.status==="pending"?" pend":"")+"\\"><div class=\\"g\\"><div class=\\"mail\\">"+u.email+',
+'   (u.status==="pending"?"<span class=\\"tag p\\">pendente</span>":"<span class=\\"tag a\\">ativo</span>")+"</div><div class=\\"meta\\">criada em "+quando(u.created)+',
+'   " - "+(u.devices||0)+" aparelho(s)</div></div>";',
+'   if(u.status==="pending")h+="<button class=\\"ok\\" data-ok=\\""+u.email+"\\">Aprovar</button>";',
+'   h+="<button class=\\"rm\\" data-rm=\\""+u.email+"\\">Remover</button></div>"',
+'  });',
+'  el("lista").innerHTML=h;',
+'  [].slice.call(document.querySelectorAll("[data-ok]")).forEach(function(b){b.onclick=function(){',
+'   api("/api/admin/approve",{body:{email:b.getAttribute("data-ok")}}).then(function(){msg("m2","Aprovado.","bom");carregar()}).catch(function(e){msg("m2","Nao aprovou: "+e.message,"erro")})}});',
+'  [].slice.call(document.querySelectorAll("[data-rm]")).forEach(function(b){b.onclick=function(){',
+'   if(!confirm("Remover a conta "+b.getAttribute("data-rm")+"? Os dados sincronizados dela somem."))return;',
+'   api("/api/admin/users/"+encodeURIComponent(b.getAttribute("data-rm")),{method:"DELETE"}).then(function(){msg("m2","Conta removida.","bom");carregar()}).catch(function(e){msg("m2","Nao removeu: "+e.message,"erro")})}})',
+' }).catch(function(e){msg("m2",e.status===403?"Essa conta nao e admin.":"Nao carregou: "+e.message,"erro")})}',
+'el("go").onclick=entrar;el("at").onclick=carregar;',
+'el("abrirBoot").onclick=function(ev){ev.preventDefault();var b=el("bootBox");b.className=b.className==="hide"?"":"hide"};',
+'el("bgo").onclick=function(){var mail=(el("be").value||"").trim().toLowerCase(),cod=(el("bc").value||"").trim(),pass=el("bp").value||"";',
+' if(!mail||cod.length<8||pass.length<6){msg("m3","Preencha o e-mail, o codigo e uma senha de 6 ou mais.","erro");return}',
+' msg("m3","Criando...","");',
+' verifier(pass,mail).then(function(v){return api("/api/admin/claim",{body:{email:mail,boot:cod,auth:v,device:"Dono"}})}).then(function(r){',
+'  TOK=r.token;sessionStorage.setItem("sinaladm",TOK);el("login").className="hide";el("painel").className="";carregar()',
+' }).catch(function(e){msg("m3",e.message==="codigo"?"Codigo do rele nao confere.":e.message==="email_admin"?"Esse e-mail nao e o do dono no rele.":"Nao deu: "+e.message,"erro")})};',
+'el("sair").onclick=function(){TOK="";sessionStorage.removeItem("sinaladm");el("painel").className="hide";el("login").className="";msg("m1","","")};',
+'el("p").addEventListener("keydown",function(e){if(e.key==="Enter")entrar()});',
+'if(TOK){el("login").className="hide";el("painel").className="";carregar()}',
+'</script></body></html>'
+].join('');
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -63,7 +238,13 @@ export default {
     }
     const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const sess = token ? await KV.get('tok:' + token, 'json') : null;
-    const auth = sess ? { token, ...sess } : null;
+    let auth = sess ? { token, ...sess } : null;
+    /* 1.9.161: se a conta foi removida, a sessao dela morre na hora (a lista do KV
+       pode demorar alguns segundos, entao conferimos a conta, nao so o token). */
+    if (auth) {
+      const dono = await KV.get('user:' + auth.u, 'json');
+      if (!dono) { try { await KV.delete('tok:' + token); } catch (e) {} auth = null; }
+    }
 
     try {
       if (p === '/api/signup' && req.method === 'POST') {
@@ -76,9 +257,13 @@ export default {
         if (ex && ex.v) return json(409, { error: 'usuario_existe' });
         if (await rateHit(KV, 'sip:' + (req.headers.get('cf-connecting-ip') || 'x'), 3600) > 30) return json(429, { error: 'muitas_tentativas' });
         const salt = newSalt();
-        await KV.put('user:' + u, JSON.stringify({ v: 2, salt, hash: await pbkdf2(a, salt), created: Date.now() }));
+        const adm = isAdmin(env, u);
+        const status = (adm || !approvalOn(env)) ? 'active' : 'pending';
+        await KV.put('user:' + u, JSON.stringify({ v: 2, salt, hash: await pbkdf2(a, salt), created: Date.now(), status }));
+        /* pendente nao recebe sessao: sem token nao entra e nao sincroniza */
+        if (status === 'pending') return json(200, { user: u, pending: true, v: 2 });
         const s = await newSession(KV, u, body.device);
-        return json(200, { token: s.token, user: u, device: s.device, v: 2 });
+        return json(200, { token: s.token, user: u, device: s.device, v: 2, admin: adm });
       }
       if (p === '/api/login' && req.method === 'POST') {
         const u = String(body.email || '').toLowerCase().trim();
@@ -98,8 +283,9 @@ export default {
           return json(401, { error: 'senha_errada' });
         }
         await KV.delete('rl:lemail:' + u);
+        if (stOf(usr) === 'pending') return json(403, { error: 'pendente' });
         const s = await newSession(KV, u, body.device);
-        return json(200, { token: s.token, user: u, device: s.device, v: 2 });
+        return json(200, { token: s.token, user: u, device: s.device, v: 2, admin: isAdmin(env, u) });
       }
       if (p === '/api/password' && req.method === 'POST') {
         if (!auth) return json(401, { error: 'sem_sessao' });
@@ -221,6 +407,125 @@ export default {
           if (v && v.u === auth.u && v.dev === id) await KV.delete(k.name);
         }
         return json(200, { ok: true });
+      }
+      if (p === '/api/me') {
+        if (!auth) return json(401, { error: 'sem_sessao' });
+        const me = await KV.get('user:' + auth.u, 'json');
+        return json(200, { user: auth.u, admin: isAdmin(env, auth.u), status: stOf(me) });
+      }
+      /* primeiro acesso do dono: exige o codigo do rele (secret ADMIN_BOOT).
+         Serve para criar a conta admin sem que ninguem possa chegar antes, e tambem
+         para recuperar a conta se ela for apagada ou tomada. Encerra as sessoes antigas. */
+      if (p === '/api/admin/claim' && req.method === 'POST') {
+        const u = adminMail(env);
+        const want = String(env.ADMIN_BOOT || '');
+        if (!u) return json(503, { error: 'sem_admin' });
+        if (String(body.email || '').toLowerCase().trim() !== u) return json(403, { error: 'email_admin' });
+        if (!want || String(body.boot || '').trim() !== want) return json(403, { error: 'codigo' });
+        if (!rateMem(req.headers.get('cf-connecting-ip') || 'x', 20)) return json(429, { error: 'muitas' });
+        if (!authOK(String(body.auth || ''))) return json(400, { error: 'senha_curta' });
+        const salt = newSalt();
+        const cur = (await KV.get('user:' + u, 'json')) || {};
+        await KV.put('user:' + u, JSON.stringify({ v: 2, salt, hash: await pbkdf2(String(body.auth), salt), created: cur.created || Date.now(), status: 'active', claimed: Date.now() }));
+        const toks = await KV.list({ prefix: 'tok:', limit: 1000 });
+        for (const k of toks.keys) {
+          const v = await KV.get(k.name, 'json');
+          if (v && v.u === u) await KV.delete(k.name);
+        }
+        const s = await newSession(KV, u, body.device || 'Dono');
+        return json(200, { token: s.token, user: u, device: s.device, v: 2, admin: true });
+      }
+      /* ---------- rotas de administracao (so a conta admin) ---------- */
+      if (p === '/api/admin' || p.startsWith('/api/admin/')) {
+        if (!auth) return json(401, { error: 'sem_sessao' });
+        if (!isAdmin(env, auth.u)) return json(403, { error: 'sem_permissao' });
+        if (!rateMem(req.headers.get('cf-connecting-ip') || 'x', 180)) return json(429, { error: 'muitas' });
+        if (p === '/api/admin/users' && req.method === 'GET') {
+          const dev = await devicesByUser(KV);
+          return json(200, { users: await listUsers(KV, dev) });
+        }
+        if (p === '/api/admin/registrations') {
+          const since = Number(url.searchParams.get('since') || 0);
+          const dev = await devicesByUser(KV);
+          const all = await listUsers(KV, dev);
+          return json(200, {
+            pending: all.filter(x => x.status === 'pending'),
+            recent: since ? all.filter(x => (x.created || 0) > since) : all.slice(0, 20),
+            total: all.length,
+            now: Date.now()
+          });
+        }
+        if (p === '/api/admin/approve' && req.method === 'POST') {
+          const u = String(body.email || '').toLowerCase().trim();
+          const usr = await KV.get('user:' + u, 'json');
+          if (!usr) return json(404, { error: 'nao_encontrado' });
+          usr.status = 'active'; usr.approvedAt = Date.now();
+          await KV.put('user:' + u, JSON.stringify(usr));
+          return json(200, { ok: true, user: u });
+        }
+        if (p.startsWith('/api/admin/users/') && req.method === 'DELETE') {
+          const u = decodeURIComponent(p.slice('/api/admin/users/'.length)).toLowerCase().trim();
+          if (!u) return json(400, { error: 'sem_email' });
+          if (isAdmin(env, u)) return json(400, { error: 'nao_pode_admin' });
+          await KV.delete('user:' + u);
+          await KV.delete('data:' + u);
+          let n = 0;
+          const toks = await KV.list({ prefix: 'tok:', limit: 1000 });
+          for (const k of toks.keys) {
+            const v = await KV.get(k.name, 'json');
+            if (v && v.u === u) { await KV.delete(k.name); n++; }
+          }
+          return json(200, { ok: true, user: u, devices: n });
+        }
+        return json(404, { error: 'rota' });
+      }
+      if (p === '/admin' || p === '/admin/') {
+        return new Response(ADMIN_HTML, { headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-robots-tag': 'noindex, nofollow',
+          'access-control-allow-origin': '*'
+        } });
+      }
+      /* ---------------- repasse do TMDB e do OpenSubtitles (1.9.160) ----------------
+         As chaves ficam aqui como secrets (TMDB_KEY, OPENSUBS_KEY) e nunca vao para
+         o site nem para o APK. Nada e registrado em log: o limite e so um contador
+         por IP na memoria do Worker, que zera sozinho a cada minuto. */
+      if (p === '/tmdb/' || p.startsWith('/tmdb/')) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error: 'metodo' });
+        const path = p.slice(6);
+        if (!TMDB_OK.some(r => r.test(path))) return json(404, { error: 'caminho' });
+        if (!env.TMDB_KEY) return json(503, { error: 'sem_chave' });
+        const ip = req.headers.get('cf-connecting-ip') || 'x';
+        if (!rateMem(ip, 240)) return json(429, { error: 'muitas' });
+        const u = new URL('https://api.themoviedb.org/3/' + path);
+        url.searchParams.forEach((v, k) => { if (k !== 'api_key') u.searchParams.set(k, v); });
+        if (!u.searchParams.get('language')) u.searchParams.set('language', 'pt-BR');
+        /* aceita os dois formatos do TMDB: a chave v3 (vai no api_key) e o token
+           de leitura v4, que e um JWT e vai no cabecalho Authorization. */
+        const kT = String(env.TMDB_KEY || '');
+        const jwt = /^eyJ[\w-]*\.[\w-]+\./.test(kT);
+        const hT = {};
+        if (jwt) hT.authorization = 'Bearer ' + kT;
+        else u.searchParams.set('api_key', kT);
+        const ttl = /^(search|discover|trending|find)/.test(path) ? 21600 : 86400;
+        return cached(env, req, 'tmdb', path, u.toString(), ttl, hT);
+      }
+      if (p === '/os/' || p.startsWith('/os/')) {
+        const path = p.slice(4);
+        if (!OS_OK.some(r => r.test(path))) return json(404, { error: 'caminho' });
+        if (!env.OPENSUBS_KEY) return json(503, { error: 'sem_chave' });
+        if (req.method !== 'POST' && req.method !== 'GET') return json(405, { error: 'metodo' });
+        const ip = req.headers.get('cf-connecting-ip') || 'x';
+        if (!rateMem(ip, 120)) return json(429, { error: 'muitas' });
+        const u = new URL('https://api.opensubtitles.com/api/v1/' + path);
+        url.searchParams.forEach((v, k) => { if (k !== 'api_key') u.searchParams.set(k, v); });
+        const h = { 'Api-Key': env.OPENSUBS_KEY, 'User-Agent': 'Sinal 1.9.160', 'Content-Type': 'application/json', 'Accept': 'application/json' };
+        if (req.method === 'POST') {
+          const body = await req.text();
+          return fetch(u.toString(), { method: 'POST', headers: h, body }).then(r => withCors(r));
+        }
+        return cached(env, req, 'os', path, u.toString(), 3600, h);
       }
       return json(404, { error: 'rota' });
     } catch (e) {

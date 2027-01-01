@@ -1,8 +1,8 @@
 {
- "version": "1.9.159",
- "versionCode": 168,
- "minVersion": "1.9.159",
+ "version": "1.9.161",
+ "versionCode": 170,
+ "minVersion": "1.9.161",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Conta Sinal: entrar com e-mail e senha leva listas, perfis (com Kids e senhas), favoritos e o continuar assistindo de cada perfil para a TV e o celular. A senha nao sai do aparelho, da para trocar a senha e sair de todos os aparelhos.",
+ "notes": "Controle de cadastros: cadastro novo fica aguardando a aprovacao do dono do app, com area de administracao na Conta e pagina /admin para listar, aprovar e remover. As chaves do TMDB e do OpenSubtitles sairam do site e do app e agora ficam no rele.",
  "size": "405 KB"
 }

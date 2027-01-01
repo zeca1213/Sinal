@@ -1307,7 +1307,7 @@
   'use strict';
 
   var BR_LIST = 'https://iptv-org.github.io/iptv/countries/br.m3u';
-  window.SINAL_VER = '1.9.159';
+  window.SINAL_VER = '1.9.161';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -4792,7 +4792,7 @@
     } catch (e) {}
   }
   function tmdbIdFor(ch) {
-    if (!TMDB_KEY || !ch) return Promise.resolve(null);
+    if (!relayOn() || !ch) return Promise.resolve(null);
     var raw = ch.title || ch.name || '';
     var kind = (ch.kind === 'series') ? 'tv' : 'movie';
     var ct = null;
@@ -5848,7 +5848,7 @@
      com o resultado guardado. Nunca em segundo plano para a lista inteira. */
   var EPNAME_TRIED = {};
   function epNameEnsure(sr, season) {
-    if (!sr || !TMDB_KEY) return;
+    if (!sr || !relayOn()) return;
     var tkey = normalize(sr.title || '') + '|' + (season || 0);
     var id = epIdFor(sr.title);
     if (id && epNameGet(id, season || 0)) return;
@@ -6297,12 +6297,17 @@
       localStorage.setItem(K_VODMETA, JSON.stringify(out));
     } catch (eVS) {}
   }
-  var TMDB_KEY = 'COLE_AQUI_TMDB';
-  var OPENSUBS_KEY = 'COLE_AQUI_OPENSUBS';   /* preenchida no build do APK; a versao web publica sai sem chave */
+  /* 1.9.160: as chaves do TMDB e do OpenSubtitles sairam do site e do APK. Agora elas
+     vivem no rele (Worker, como secrets) e o app pede o repasse. Sem rele o app fica
+     sem capa/sinopse e sem legenda, igual ficava quando nao tinha chave. */
+  function relayOn() {
+    try { return !!(typeof srv === 'function' && /^https?:\/\//i.test(String(srv() || '').trim())); } catch (e) { return false; }
+  }
   function tmdbUrl(path) {
     var sep = path.indexOf('?') >= 0 ? '&' : '?';
-    return 'https://api.themoviedb.org/3' + path + sep + 'api_key=' + encodeURIComponent(TMDB_KEY) + '&language=pt-BR';
+    return srv() + '/tmdb' + path + (path.indexOf('language=') >= 0 ? '' : sep + 'language=pt-BR');
   }
+  function osUrl(path) { return srv() + '/os' + path; }
   /* 1.9.52: forma "solta" do titulo, sem artigos. O TMDB escreve "Dora, a
      Aventureira" e a lista dele "Dora Aventureira"; comparando igual, o titulo
      caia como "nao encontrado" e sumia do perfil infantil. */
@@ -7042,7 +7047,7 @@
   }
   var EPNAME_BUSY = {};
   function epNameFetch(sr, season, done) {
-    if (!TMDB_KEY || !sr) return;
+    if (!relayOn() || !sr) return;
     var key0 = normalize(sr.title || '') + '|' + (season || 0);
     if (EPNAME_BUSY[key0]) return;
     EPNAME_BUSY[key0] = 1;
@@ -7116,7 +7121,7 @@
       try { vodMetaSave(); } catch (eV0) {}
       try { if (typeof cb === 'function') cb(); } catch (e) {}
     }
-    if (TMDB_KEY) {
+    if (relayOn()) {
       vodMetaTmdb(title, k, function (obj) {
         if (obj && (obj.desc || obj.yt)) { done(obj); return; }
         vodMetaWiki(title, k, done);
@@ -7187,8 +7192,8 @@
        legendas bloqueia por User-Agent. O nosso UA proprio ("Sinal v1.9.x (Android TV)")
        cai nessa regra. Passa a usar um UA de navegador comum, o mesmo que o app ja usa
        em outras chamadas nativas. */
-    return { 'Api-Key': OPENSUBS_KEY,
-      'User-Agent': 'Mozilla/5.0 (Linux; Android 10; SM-A505F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/84.0.4147.125 Mobile Safari/537.36',
+    /* 1.9.160: a Api-Key nao vai mais daqui - o rele poe a dele. So o UA e o Accept. */
+    return { 'User-Agent': 'Mozilla/5.0 (Linux; Android 10; SM-A505F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/84.0.4147.125 Mobile Safari/537.36',
       'Accept': 'application/json' };
   }
   /* 1.9.71: o servico de legendas exige cabecalho proprio (Api-Key) e a WebView nao consegue
@@ -7357,8 +7362,8 @@
      bate no mesmo endereco por dois caminhos (leitor nativo e fetch do WebView) e num
      endereco de controle, e mostra codigo/bytes/erro de cada um no Diagnostico. */
   function subsReachTest() {
-    var urlSub = 'https://api.opensubtitles.com/api/v1/subtitles?languages=pt-br&query=teste&order_by=download_count';
-    var urlCtl = 'https://api.opensubtitles.com/api/v1/infos/formats';
+    var urlSub = osUrl('/subtitles?languages=pt-br&query=teste&order_by=download_count');
+    var urlCtl = osUrl('/infos/formats');
     var res = { nativo: '', fetch: '', controle: '' };
     function curto(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').slice(0, 90); }
     function porNativo(u, rot) {
@@ -7398,7 +7403,7 @@
       .then(function () { return porFetch(urlSub, 'fetch'); })
       .then(function () { return porNativo(urlCtl, 'controle'); })
       .then(function () {
-        var txt = 'chave ' + (OPENSUBS_KEY ? 'ok' : 'VAZIA') + ' | nativo: ' + res.nativo + ' | fetch: ' + res.fetch + ' | controle: ' + res.controle;
+        var txt = 'rele ' + (relayOn() ? 'ok' : 'fora') + ' | nativo: ' + res.nativo + ' | fetch: ' + res.fetch + ' | controle: ' + res.controle;
         state.subsTest = txt;
         diag('legenda:teste', txt);
         try { render(); } catch (e) {}
@@ -7410,10 +7415,10 @@
   }
   function subsSearch() {
     var ch = state.playList && state.playList[state.playIndex];
-    if (!ch || !OPENSUBS_KEY) { SUBS.msg = 'Sem chave de legendas nesta versão.'; return Promise.resolve([]); }
+    if (!ch || !relayOn()) { SUBS.msg = 'Legendas indisponíveis agora (sem ligação com o relê).'; return Promise.resolve([]); }
     var m = subsMetaFor(ch);
     var tipo = (ch.kind === 'series' || m.season) ? 'episode' : 'movie';
-    var q = 'https://api.opensubtitles.com/api/v1/subtitles?languages=pt-br&order_by=download_count&order_direction=desc';
+    var q = osUrl('/subtitles?languages=pt-br&order_by=download_count&order_direction=desc');
     if (m.tmdb) q += '&tmdb_id=' + m.tmdb + '&type=' + tipo;
     else q += '&query=' + encodeURIComponent(String(m.query).replace(/\.[a-z0-9]{2,4}$/i, '').slice(0, 60));
     if (tipo === 'episode' && m.season) { q += '&season_number=' + m.season + '&episode_number=' + (m.episode || 1); }
@@ -7443,8 +7448,8 @@
     var pedido = _busca(q, 'id/nome');
     if (m.tmdb) {
       pedido = pedido.catch(function (e0) {
-        var q2 = 'https://api.opensubtitles.com/api/v1/subtitles?languages=pt-br&order_by=download_count&order_direction=desc&query=' +
-          encodeURIComponent(String(m.query || '').replace(/\.[a-z0-9]{2,4}$/i, '').slice(0, 60));
+        var q2 = osUrl('/subtitles?languages=pt-br&order_by=download_count&order_direction=desc&query=' +
+          encodeURIComponent(String(m.query || '').replace(/\.[a-z0-9]{2,4}$/i, '').slice(0, 60)));
         if (tipo === 'episode' && m.season) q2 += '&season_number=' + m.season + '&episode_number=' + (m.episode || 1);
         try { diag('legenda:url', q2.slice(0, 150)); } catch (eURL1) {}
         return _busca(q2, 'pelo nome');
@@ -7474,10 +7479,10 @@
       .then(function (r) { SUBS.busy = false; subsPanel(); return r; });
   }
   function subsDownload(fileId) {
-    if (!fileId || !OPENSUBS_KEY) return;
+    if (!fileId || !relayOn()) return;
     SUBS.msg = 'Baixando legenda...'; subsPanel();
     try { diag('legenda:escolha', 'file ' + fileId); } catch (eL0) {}
-    osApi('POST', 'https://api.opensubtitles.com/api/v1/download', JSON.stringify({ file_id: (Number(fileId) || fileId) }), osHeaders(), 15000)
+    osApi('POST', osUrl('/download'), JSON.stringify({ file_id: (Number(fileId) || fileId) }), osHeaders(), 15000)
       .then(function (t) {
         var j = {}; try { j = JSON.parse(t); } catch (e) { throw new Error('resposta inesperada'); }
         if (!j.link) throw new Error(j.message || 'sem link');
@@ -11784,7 +11789,7 @@
   /* 1.9.156: rele do QR/sincronizacao (Cloudflare Worker, plano gratis) - ligado em 01/01.
      Vazio desliga tudo e o app volta a funcionar so neste aparelho. */
   var DEFAULT_SRV = 'https://sinal-sync.zeca1213.workers.dev';
-  var acct = { user: '', token: '', device: '', keyB64: '', rev: 0, updatedAt: 0, lastSync: 0, err: '', busy: false, devices: [], pulled: false, pushedHash: '', legacy: false };
+  var acct = { user: '', token: '', device: '', keyB64: '', rev: 0, updatedAt: 0, lastSync: 0, err: '', busy: false, devices: [], pulled: false, pushedHash: '', legacy: false, admin: false, adminUsers: [], admOpen: false };
   var syncTimer = 0, pairPoll = 0, pairToken = '', pairCode = '';
 
   function srv() {
@@ -12172,11 +12177,12 @@
     acct.rev = a.rev || 0; acct.updatedAt = a.updatedAt || 0; acct.lastSync = a.lastSync || 0;
     acct.pushedHash = a.pushedHash || '';
     acct.legacy = !!a.legacy;
+    acct.admin = !!a.admin;
     try { acct.keyB64 = localStorage.getItem(K_KEY) || ''; } catch (e) {}
   }
   function saveAcct() {
     write(K_ACCT, { user: acct.user, token: acct.token, device: acct.device, rev: acct.rev,
-      updatedAt: acct.updatedAt, lastSync: acct.lastSync, pushedHash: acct.pushedHash || '', legacy: !!acct.legacy });
+      updatedAt: acct.updatedAt, lastSync: acct.lastSync, pushedHash: acct.pushedHash || '', legacy: !!acct.legacy, admin: !!acct.admin });
     try {
       if (acct.keyB64) localStorage.setItem(K_KEY, acct.keyB64);
       else localStorage.removeItem(K_KEY);
@@ -12446,8 +12452,15 @@
     return authVerifier(p, mail).then(function (ver) {
       return apiAuth(create, mail, ver, p, dev);
     }).then(function (r) {
+      if (r && r.pending) {
+        acct.busy = false;
+        acct.err = 'Cadastro enviado. Aguardando a aprovação do dono do app: avisamos assim que liberarem.';
+        renderAcct(); renderGate();
+        return false;
+      }
       return deriveKeyB64(p, 'sinal-e2e|' + r.user).then(function (k) {
         acct.user = r.user; acct.token = r.token; acct.device = r.device; acct.keyB64 = k;
+        acct.admin = !!r.admin;
         acct.rev = 0; acct.updatedAt = 0; acct.lastSync = Date.now(); acct.pushedHash = '';
         saveAcct();
         /* busca o que ja existe na conta, junta com o que esta aqui (migracao) e envia */
@@ -12469,6 +12482,8 @@
         : m === 'senha_curta' ? 'A senha precisa de pelo menos 6 caracteres.'
         : m === 'muitas_tentativas' ? 'Muitas tentativas seguidas. Espere 15 minutos.'
         : m === 'conta_antiga' ? 'Essa conta é de um teste antigo. Toque em Criar conta com o mesmo e-mail para começar de novo.'
+        : m === 'pendente' ? 'Sua conta ainda está aguardando a aprovação do dono do app.'
+        : m === 'sem_permissao' ? 'Essa conta não é a do administrador.'
         : friendlySyncErr(e);
       renderAcct(); renderGate();
       return false;
@@ -12585,6 +12600,53 @@
   }
 
   var acctPwd = false;
+  /* 1.9.161: lista de cadastros do administrador (o rele diz quem e admin) */
+  function admListHTML() {
+    var us = acct.adminUsers || [], h = '';
+    h += '<p class="sub">Cadastros: ' + us.length + ' conta(s)</p>';
+    if (!us.length) h += '<p class="fine">Nenhuma conta ainda.</p>';
+    us.forEach(function (u) {
+      var dt = '';
+      try { dt = new Date(u.created || 0).toLocaleDateString('pt-BR'); } catch (eD) { dt = ''; }
+      h += '<div class="pitem"><div class="n"><strong>' + esc(u.email) + '</strong><span>' +
+        (u.status === 'pending' ? 'pendente' : 'ativo') + ' · ' + (u.devices || 0) + ' aparelho(s)' +
+        (dt ? ' · ' + dt : '') + '</span></div>' +
+        (u.status === 'pending' ? '<button data-approve="' + esc(u.email) + '">aprovar</button>' : '') +
+        '<button data-remove="' + esc(u.email) + '">remover</button></div>';
+    });
+    h += '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="aAdmRef">Atualizar</button>' +
+      '<button class="btn ghost" id="aAdmClose">Fechar</button></div>';
+    return h;
+  }
+  function wireAdm(box) {
+    var $i = function (id) { return document.getElementById(id); };
+    if ($i('aAdmRef')) $i('aAdmRef').onclick = function () { loadAdminUsers(); };
+    if ($i('aAdmClose')) $i('aAdmClose').onclick = function () { acct.admOpen = false; acct.err = ''; renderAcct(); };
+    box.querySelectorAll('[data-approve]').forEach(function (b) {
+      b.onclick = function () {
+        b.disabled = true;
+        api('/api/admin/approve', { body: { email: b.getAttribute('data-approve') } })
+          .then(function () { toast('Conta aprovada'); return loadAdminUsers(); })
+          .catch(function (e) { acct.err = friendlySyncErr(e); renderAcct(); });
+      };
+    });
+    box.querySelectorAll('[data-remove]').forEach(function (b) {
+      b.onclick = function () {
+        if (b.getAttribute('data-arm') !== '1') {
+          b.setAttribute('data-arm', '1'); b.textContent = 'confirmar?';
+          setTimeout(function () {
+            if (b.getAttribute('data-arm') === '1') { b.removeAttribute('data-arm'); b.textContent = 'remover'; }
+          }, 4000);
+          return;
+        }
+        b.disabled = true;
+        api('/api/admin/users/' + encodeURIComponent(b.getAttribute('data-remove')), { method: 'DELETE' })
+          .then(function () { toast('Conta removida'); return loadAdminUsers(); })
+          .catch(function (e) { acct.err = friendlySyncErr(e); renderAcct(); });
+      };
+    });
+  }
+
   function renderAcct() {
     var box = $('aBody');
     if (!box) return;
@@ -12610,6 +12672,13 @@
     } else {
       var subEl = document.querySelector('#acct .sheet > .sub');
       if (subEl) subEl.style.display = 'none';
+      if (acct.admin && acct.admOpen) {
+        h += '<p class="sub">Conectado como <b>' + esc(acct.user) + '</b></p>' + admListHTML() +
+          (acct.err ? '<p class="fine" style="color:var(--warn)">' + esc(acct.err) + '</p>' : '');
+        box.innerHTML = h;
+        wireAdm(box);
+        return;
+      }
       var ago = acct.lastSync ? Math.round((Date.now() - acct.lastSync) / 1000) : -1;
       var st = acct.err ? '<span style="color:var(--warn)">' + esc(acct.err) + '</span>'
         : ago < 0 ? 'ainda não sincronizou'
@@ -12624,7 +12693,8 @@
       }
       h += '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<button class="btn primary" id="aSync">Sincronizar agora</button>' +
-        '<button class="btn" id="aOut">Sair</button></div>';
+        '<button class="btn" id="aOut">Sair</button>' +
+        (acct.admin ? '<button class="btn" id="aAdmOpen">Cadastros (admin)</button>' : '') + '</div>';
       h += '<div class="sep"></div>';
       if (acctPwd) {
         h += '<p class="sub">Trocar a senha da conta</p>' +
@@ -12689,6 +12759,33 @@
     };
     if ($i('aStartPair')) $i('aStartPair').onclick = startPair;
     if ($i('aPairGo')) $i('aPairGo').onclick = function () { pairFromPhone($i('aCode').value); };
+    if ($i('aAdmOpen')) $i('aAdmOpen').onclick = function () { acct.admOpen = true; acct.err = ''; renderAcct(); loadAdminUsers(); };
+    wireAdm(box);
+    if ($i('aAdmClose')) $i('aAdmClose').onclick = function () { acct.admOpen = false; renderAcct(); };
+    if ($i('aAdmRef')) $i('aAdmRef').onclick = function () { loadAdminUsers(); };
+    box.querySelectorAll('[data-approve]').forEach(function (b) {
+      b.onclick = function () {
+        b.disabled = true;
+        api('/api/admin/approve', { body: { email: b.getAttribute('data-approve') } })
+          .then(function () { toast('Conta aprovada'); return loadAdminUsers(); })
+          .catch(function (e) { acct.err = friendlySyncErr(e); renderAcct(); });
+      };
+    });
+    box.querySelectorAll('[data-remove]').forEach(function (b) {
+      b.onclick = function () {
+        if (b.getAttribute('data-arm') !== '1') {
+          b.setAttribute('data-arm', '1'); b.textContent = 'confirmar?';
+          setTimeout(function () {
+            if (b.getAttribute('data-arm') === '1') { b.removeAttribute('data-arm'); b.textContent = 'remover'; }
+          }, 4000);
+          return;
+        }
+        b.disabled = true;
+        api('/api/admin/users/' + encodeURIComponent(b.getAttribute('data-remove')), { method: 'DELETE' })
+          .then(function () { toast('Conta removida'); return loadAdminUsers(); })
+          .catch(function (e) { acct.err = friendlySyncErr(e); renderAcct(); });
+      };
+    });
     box.querySelectorAll('[data-unpair]').forEach(function (b) {
       b.onclick = function () {
         api('/api/devices/' + encodeURIComponent(b.getAttribute('data-unpair')), { method: 'DELETE' })
@@ -12785,10 +12882,29 @@
   function openAcct() { $('acct').hidden = false; renderAcct(); if (logged()) loadDevices(); if (state.tv) setTimeout(function () { focusFirstIn('#acct'); }, 40); }
   function closeAcct() { $('acct').hidden = true; clearInterval(pairPoll); focusBack(); }
 
+  function loadAdminUsers() {
+    if (!logged() || !acct.admin) return Promise.resolve(false);
+    return api('/api/admin/users').then(function (r) {
+      acct.adminUsers = (r && r.users) || [];
+      renderAcct();
+      return true;
+    }).catch(function (e) {
+      acct.err = e && e.status === 403 ? 'Essa conta não é a do administrador.' : friendlySyncErr(e);
+      renderAcct();
+      return false;
+    });
+  }
+
   function initAccount() {
     loadAcct();
     renderAcct();
     if (!logged()) return;
+    /* 1.9.161: o rele diz se esta conta e a do administrador */
+    api('/api/me').then(function (r) {
+      var was = acct.admin;
+      acct.admin = !!(r && r.admin);
+      if (acct.admin !== was) { saveAcct(); renderAcct(); }
+    }).catch(function () {});
     pull(false);
     /* 1.9.159: de 5 em 5 minutos (o KV gratis tem limite de leitura e escrita), e
        depois de buscar, envia se algo mudou aqui. */
@@ -13458,7 +13574,7 @@
     });
   }
   function kidsCertLookup(ch) {
-    if (!TMDB_KEY) return Promise.resolve(false);
+    if (!relayOn()) return Promise.resolve(false);
     var raw = ch.title || ch.name || '';
     var kind = (ch.kind === 'series') ? 'tv' : 'movie';
     var ct = null;

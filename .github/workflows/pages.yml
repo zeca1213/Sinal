@@ -18,11 +18,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Injetar as chaves de API (secrets)
-        env:
-          TMDB_KEY: ${{ secrets.TMDB_KEY }}
-          OPENSUBS_KEY: ${{ secrets.OPENSUBS_KEY }}
-        run: node tools/inject-keys.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
