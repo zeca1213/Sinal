@@ -3,7 +3,7 @@
 // nunca a senha. Aqui guardamos outro PBKDF2 desse verificador, com sal por conta.
 // O pacote (listas/perfis/favoritos) sobe cifrado no aparelho; este servidor nao abre.
 
-const ITER = 150000;          // custo do hash guardado aqui
+const ITER = 100000;          // custo do hash guardado aqui (a Cloudflare recusa acima de 100000)
 const TOKEN_DAYS = 90;
 const MAX_BLOB = 4 * 1024 * 1024;
 const CORS = {

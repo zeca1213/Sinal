@@ -37,6 +37,8 @@
   .search input{flex:1;min-width:0;background:none;border:0;outline:none;font-size:15px}
   .search input::placeholder{color:var(--ink-3)}
   .bar-actions{display:flex;gap:8px;margin-left:auto}
+  /* 1.9.159: no celular a barra de cima estourava a largura (Conta saia cortada a direita) */
+  @media (max-width:560px){ .bar-actions{flex-wrap:wrap;justify-content:flex-end;min-width:0} .bar-actions .btn{max-width:100%} }
   /* R4-1: quadrados dentro da barra de cima, numa linha so */
   #tiles.bar-tiles{display:flex;gap:10px;align-items:center;margin:0 0 0 6px;flex:0 1 auto;padding:0}
   #tvhome #tiles{justify-content:center;gap:16px}
@@ -247,6 +249,16 @@
   #qrf .qrbox svg{width:148px;height:148px}
   #qrf .qrbox p{font-size:11px;line-height:1.25}
   #errdlg .sheet{max-height:calc(100% - 12px);overflow:auto}
+  /* 1.9.159: a tela Conta tem que caber na tela da TV (800x352) sem cortar o titulo */
+  #acct .sheet{max-height:calc(100% - 10px);overflow-y:auto}
+  body.tv #acct .sheet{padding:12px 18px;max-height:calc(100% - 8px)}
+  body.tv #acct .sheet h2{font-size:19px;margin:0 0 2px}
+  body.tv #acct .sheet .sub{font-size:13px;margin:0 0 8px}
+  body.tv #acct .sheet .fine{font-size:12px;margin-top:4px}
+  body.tv #acct .row{margin-top:6px}
+  body.tv #acct .btn{min-height:36px;padding:8px 16px}
+  body.tv #acct .sep{margin:8px 0}
+  body.tv #acct .sheet > p.fine{display:none}
   /* 1.9.47: a pergunta de seguranca tem que caber na tela de 352 px */
   #sec .sheet{max-height:calc(100% - 10px);overflow-y:auto}
   #sec .pitem{padding:6px 10px;margin-bottom:4px}
@@ -1170,7 +1182,7 @@
     <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button class="btn ghost" id="aClose">Fechar</button>
     </div>
-    <p class="fine">A senha não fica guardada no aparelho. As listas sobem criptografadas e o servidor não consegue lê-las. Histórico de reprodução nunca sobe.</p>
+    <p class="fine">A senha não fica guardada no aparelho. As listas sobem criptografadas e o servidor não consegue lê-las. O "continuar assistindo" sobe separado por perfil.</p>
   </div>
 </div>
 
@@ -1295,7 +1307,7 @@
   'use strict';
 
   var BR_LIST = 'https://iptv-org.github.io/iptv/countries/br.m3u';
-  window.SINAL_VER = '1.9.158';
+  window.SINAL_VER = '1.9.159';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -2511,7 +2523,7 @@
 
   function saveMetaLocal() {
     write(K_META, state.playlists.map(function (pl) {
-      return { id: pl.id, name: pl.name, url: pl.url, builtin: !!pl.builtin, fetchedAt: pl.fetchedAt || 0 };
+      return { id: pl.id, name: pl.name, url: pl.url, builtin: !!pl.builtin, fetchedAt: pl.fetchedAt || 0, updatedAt: pl.updatedAt || 0 };
     }));
   }
   function saveMeta() {
@@ -3253,6 +3265,18 @@
     } catch (e4) {}
   };
   window.__sinalUpdCheck = updCheck;
+  /* ganchos de diagnostico (nao aparecem na tela): usados nos meus testes de sincronizacao */
+  window.__sinalPush = function (f) { return push(f); };
+  window.__sinalPull = function (f) { return pull(f); };
+  window.__sinalAcct = function () { return acct; };
+  window.__sinalFavTest = function () {
+    var pr = profObj(state.profile);
+    if (pr) { pr.updatedAt = Date.now(); saveProfiles(); }
+    var k = 'teste-' + Date.now();
+    state.favs[k] = { name: 'Teste', url: 'http://teste/' + Date.now(), kind: 'movie', at: Date.now() };
+    saveFavs();
+    return Object.keys(state.favs).length;
+  };
 
   function openLayer() {
     /* 1.9.47: a senha e o aviso do canal sao as camadas de cima; com a ordem
@@ -9625,6 +9649,7 @@
         var pi2 = +plr.getAttribute('data-pl-rm');
         var pl3 = state.playlists[pi2];
         if (pl3) {
+          plTomb(pl3);
           state.playlists.splice(pi2, 1);
           try { localStorage.removeItem(K_TXT + pl3.id); } catch (eRm) {}
           dropParsedCache(pl3.id);
@@ -10176,6 +10201,7 @@
       }
       var i = +b.getAttribute('data-del');
       var pl = state.playlists[i];
+      plTomb(pl);
       state.playlists.splice(i, 1);
       try { localStorage.removeItem(K_TXT + pl.id); } catch (e) {}
       dropParsedCache(pl.id);
@@ -11528,7 +11554,7 @@
     name = String(name || '').trim().slice(0, 18);
     if (!name) return;
     if (state.profiles.length >= 6) { toast('Máximo de 6 perfis'); return; }
-    var id = 'p' + Date.now().toString(36).slice(-5);
+    var id = 'p' + Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6);
     state.profiles.push({ id: id, name: name, av: av || 'kid', pin: '', adm: false, updatedAt: Date.now() });
     saveProfiles();
     setProfile(id);
@@ -11758,7 +11784,7 @@
   /* 1.9.156: rele do QR/sincronizacao (Cloudflare Worker, plano gratis) - ligado em 01/01.
      Vazio desliga tudo e o app volta a funcionar so neste aparelho. */
   var DEFAULT_SRV = 'https://sinal-sync.zeca1213.workers.dev';
-  var acct = { user: '', token: '', device: '', keyB64: '', rev: 0, updatedAt: 0, lastSync: 0, err: '', busy: false, devices: [], pulled: false };
+  var acct = { user: '', token: '', device: '', keyB64: '', rev: 0, updatedAt: 0, lastSync: 0, err: '', busy: false, devices: [], pulled: false, pushedHash: '', legacy: false };
   var syncTimer = 0, pairPoll = 0, pairToken = '', pairCode = '';
 
   function srv() {
@@ -11856,6 +11882,12 @@
       .then(function (k) {
         return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(saltText), iterations: 200000, hash: 'SHA-256' }, k, 256);
       }).then(toB64);
+  }
+  /* 1.9.159 (fase de login): a senha nunca sai do aparelho. Vai so o verificador
+     (PBKDF2 da senha, 200 mil voltas, com sal do e-mail). O rele guarda outro hash
+     desse verificador. A chave que abre o pacote continua sendo derivada aqui. */
+  function authVerifier(pass, email) {
+    return deriveKeyB64(String(pass || ''), 'sinal-auth|' + String(email || '').trim().toLowerCase());
   }
   function aesKey(keyB64) { return crypto.subtle.importKey('raw', fromB64(keyB64), 'AES-GCM', false, ['encrypt', 'decrypt']); }
   function encJson(obj, keyB64) {
@@ -12138,11 +12170,13 @@
     if (!a || !a.token) return;
     acct.user = a.user || ''; acct.token = a.token; acct.device = a.device || '';
     acct.rev = a.rev || 0; acct.updatedAt = a.updatedAt || 0; acct.lastSync = a.lastSync || 0;
+    acct.pushedHash = a.pushedHash || '';
+    acct.legacy = !!a.legacy;
     try { acct.keyB64 = localStorage.getItem(K_KEY) || ''; } catch (e) {}
   }
   function saveAcct() {
     write(K_ACCT, { user: acct.user, token: acct.token, device: acct.device, rev: acct.rev,
-      updatedAt: acct.updatedAt, lastSync: acct.lastSync });
+      updatedAt: acct.updatedAt, lastSync: acct.lastSync, pushedHash: acct.pushedHash || '', legacy: !!acct.legacy });
     try {
       if (acct.keyB64) localStorage.setItem(K_KEY, acct.keyB64);
       else localStorage.removeItem(K_KEY);
@@ -12155,135 +12189,321 @@
     return read(K_FAV + '.' + pid, {}) || {};
   }
 
+  /* 1.9.159 (fase de login): o pacote v3 leva os perfis completos (Kids, Adm, avatar e
+     a senha do perfil, so o hash), os favoritos e o "continuar assistindo" de CADA
+     perfil, separado por perfil. Lista sem link (veio de arquivo) nao sobe: fica so
+     neste aparelho, como ele pediu. */
+  function trimByAt(m, n) {
+    var out = {}, ks = Object.keys(m || {});
+    ks.sort(function (a, b) { return ((m[b] && m[b].at) || 0) - ((m[a] && m[a].at) || 0); });
+    ks.slice(0, n || 100).forEach(function (k) { out[k] = m[k]; });
+    return out;
+  }
+  function favCount(f) { return f ? Object.keys(f).length : 0; }
+  function plTomb(pl) {
+    if (!pl || !pl.id) return;
+    state.profDeleted = (state.profDeleted || []).filter(function (d) {
+      return !(d && d.k === 'pl' && d.id === pl.id);
+    });
+    state.profDeleted.push({ id: pl.id, at: Date.now(), k: 'pl' });
+    if (state.profDeleted.length > 60) state.profDeleted = state.profDeleted.slice(-60);
+    try { saveProfiles(); } catch (eT) {}
+  }
+
   function buildPayload() {
     return {
-      v: 2,
+      v: 3,
       updatedAt: Date.now(),
-      playlists: state.playlists.filter(function (pl) { return !pl.builtin; }).map(function (pl) {
-        return { id: pl.id, name: pl.name, url: pl.url || '' };
+      playlists: state.playlists.filter(function (pl) { return !pl.builtin && !!pl.url; }).map(function (pl) {
+        return { id: pl.id, name: pl.name, url: pl.url || '', updatedAt: pl.updatedAt || 0 };
       }),
       profiles: state.profiles.map(function (pr) {
+        var mine = pr.id === state.profile;
         return {
           id: pr.id, name: pr.name, updatedAt: pr.updatedAt || 0, plId: pr.plId || '',
-          favs: favsOf(pr.id),
-          settings: pr.id === state.profile ? { mode: state.mode, hideBlocked: state.hideBlocked } : (pr.settings || {})
+          av: pr.av || '', adm: !!pr.adm, kids: !!pr.kids, pin: pr.pin || '',
+          favs: mine ? state.favs : favsOf(pr.id),
+          pos: trimByAt(mine ? posMap() : (read(K_POS + pr.id, {}) || {}), 100),
+          ser: trimByAt(mine ? serMap() : (read(K_SER + pr.id, {}) || {}), 100),
+          settings: mine ? { mode: state.mode, hideBlocked: state.hideBlocked } : (pr.settings || {})
         };
       }),
-      deleted: state.profDeleted || []
+      deleted: (state.profDeleted || []).slice(-60)
     };
   }
 
-  function applyPayload(p) {
-    if (!p || !p.v) return;
-    var activeChanged = false;
+  /* "continuar assistindo" e aditivo: junta pelo mais recente de cada titulo, sem
+     misturar perfis (cada perfil tem o proprio mapa). */
+  function mergePos(local, remote) {
+    var out = {}, k;
+    for (k in (local || {})) if (Object.prototype.hasOwnProperty.call(local, k)) out[k] = local[k];
+    for (k in (remote || {})) {
+      if (!Object.prototype.hasOwnProperty.call(remote, k)) continue;
+      var a = out[k], b = remote[k];
+      if (!a || ((b && b.at) || 0) > ((a && a.at) || 0)) out[k] = b;
+    }
+    return trimByAt(out, 100);
+  }
 
-    // perfis apagados em outro aparelho
-    var dels = p.deleted || [];
-    state.profiles = state.profiles.filter(function (pr) {
-      return !dels.some(function (d) { return d.id === pr.id && (d.at || 0) >= (pr.updatedAt || 0); });
-    });
+  /* Junta o que veio da conta com o que ja esta neste aparelho. Nada some por engano:
+     perfil e lista so saem quando existe marca de apagado mais nova que eles. */
+  function mergePayload(p) {
+    var info = { lists: 0, profs: 0, favs: 0 };
+    if (!p || !p.v) return info;
+    var tomb = {};
+    function addTomb(d) {
+      if (!d || !d.id) return;
+      var k = (d.k || 'pr') + ':' + d.id, cur = tomb[k];
+      if (!cur || (d.at || 0) > (cur.at || 0)) tomb[k] = { id: d.id, at: d.at || 0, k: d.k || 'pr' };
+    }
+    (state.profDeleted || []).forEach(addTomb);
+    (p.deleted || []).forEach(addTomb);
+    state.profDeleted = Object.keys(tomb).map(function (k) { return tomb[k]; }).slice(-60);
+    function dead(kind, id, at) {
+      var d = tomb[kind + ':' + id];
+      return !!(d && (d.at || 0) >= (at || 0));
+    }
+
+    /* perfis */
+    state.profiles = state.profiles.filter(function (pr) { return !dead('pr', pr.id, pr.updatedAt || 0); });
     (p.profiles || []).forEach(function (rp) {
-      if (dels.some(function (d) { return d.id === rp.id && (d.at || 0) >= (rp.updatedAt || 0); })) return;
+      if (!rp || !rp.id) return;
+      if (dead('pr', rp.id, rp.updatedAt || 0)) return;
       var local = profObj(rp.id);
       if (!local) {
-        state.profiles.push({ id: rp.id, name: rp.name, updatedAt: rp.updatedAt || 0 });
+        state.profiles.push({ id: rp.id, name: rp.name || 'Perfil', updatedAt: rp.updatedAt || 0,
+          plId: rp.plId || '', av: rp.av || 'man', adm: !!rp.adm, kids: !!rp.kids, pin: rp.pin || '' });
         write(K_FAV + '.' + rp.id, rp.favs || {});
-        if (rp.id === state.profile) activeChanged = true;
-      } else if ((rp.updatedAt || 0) > (local.updatedAt || 0) || !(local.updatedAt || 0)) {
-        local.name = rp.name; local.updatedAt = rp.updatedAt || 0;
-        write(K_FAV + '.' + rp.id, rp.favs || {});
-        if (rp.id === state.profile) activeChanged = true;
+        write(K_POS + '.' + rp.id, mergePos({}, rp.pos));
+        write(K_SER + '.' + rp.id, mergePos({}, rp.ser));
+        info.profs++;
+        return;
       }
+      if ((rp.updatedAt || 0) > (local.updatedAt || 0)) {
+        local.name = rp.name || local.name;
+        local.updatedAt = rp.updatedAt || 0;
+        local.plId = rp.plId || '';
+        local.av = rp.av || local.av;
+        local.adm = !!rp.adm;
+        local.kids = !!rp.kids;
+        local.pin = rp.pin || '';
+        local.settings = rp.settings || local.settings;
+        write(K_FAV + '.' + rp.id, rp.favs || {});
+      }
+      write(K_POS + '.' + rp.id, mergePos(read(K_POS + '.' + rp.id, {}) || {}, rp.pos));
+      write(K_SER + '.' + rp.id, mergePos(read(K_SER + '.' + rp.id, {}) || {}, rp.ser));
     });
+    /* um Adm so. Se dois aparecerem, fica o que mudou por ultimo. */
+    var adms = state.profiles.filter(function (pr) { return pr.adm; });
+    if (adms.length > 1) {
+      adms.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+      adms.slice(1).forEach(function (pr) { pr.adm = false; });
+    }
     if (!state.profiles.length) state.profiles = [{ id: 'p1', name: 'Eu', updatedAt: Date.now() }];
     if (!profObj(state.profile)) state.profile = state.profiles[0].id;
-    state.profDeleted = dels.slice(-30);
-    saveProfiles();
 
-    var remote = Array.isArray(p.playlists) ? p.playlists : [];
-    var keepLocal = state.playlists.filter(function (pl) {
-      if (pl.builtin) return false;
-      if (remote.some(function (r) { return r.id === pl.id; })) return false;
-      var t = '';
-      try { t = localStorage.getItem(K_TXT + pl.id) || ''; } catch (e) {}
-      return !!t;
+    /* listas: soma, nao troca */
+    var rem = Array.isArray(p.playlists) ? p.playlists : [];
+    var have = {};
+    state.playlists.forEach(function (pl) { have[pl.id] = 1; });
+    rem.forEach(function (r) {
+      if (!r || !r.id) return;
+      if (dead('pl', r.id, r.updatedAt || 0)) return;
+      if (!have[r.id]) {
+        state.playlists.push({ id: r.id, name: r.name || 'Lista', url: r.url || '', builtin: false, updatedAt: r.updatedAt || 0 });
+        have[r.id] = 1; info.lists++;
+        return;
+      }
+      for (var i = 0; i < state.playlists.length; i++) {
+        var lp = state.playlists[i];
+        if (lp.id !== r.id) continue;
+        if ((r.updatedAt || 0) > (lp.updatedAt || 0)) {
+          lp.name = r.name || lp.name;
+          lp.url = r.url || lp.url;
+          lp.updatedAt = r.updatedAt || 0;
+        }
+        break;
+      }
     });
-    state.playlists = remote.map(function (r) { return { id: r.id, name: r.name, url: r.url || '', builtin: false }; }).concat(keepLocal);
+    state.playlists = state.playlists.filter(function (pl) { return pl.builtin || !dead('pl', pl.id, pl.updatedAt || 0); });
     saveMetaLocal();
 
+    /* ajustes do perfil que esta em uso agora */
     var act = (p.profiles || []).filter(function (rp) { return rp.id === state.profile; })[0];
     if (act && act.settings) {
       if (act.settings.mode) state.mode = act.settings.mode;
       state.hideBlocked = !!act.settings.hideBlocked;
       write(K_UI, { hideBlocked: state.hideBlocked, mode: state.mode });
     }
-    loadProfileData();
-    renderProfBtn();
-    try { renderStart(); } catch (e) { try { render(); } catch (e2) {} }
+    try { saveProfiles(); } catch (eSP) {}
+    var totalF = 0;
+    state.profiles.forEach(function (pr) { totalF += favCount(pr.id === state.profile ? state.favs : favsOf(pr.id)); });
+    info.favs = totalF;
+    return info;
+  }
+  function friendlySyncErr(e) {
+    var m = String((e && e.message) || e);
+    if (e && e.status === 401) return 'A sessão expirou. Entre de novo.';
+    if (e && e.status === 429) return 'Muitas tentativas seguidas. Espere alguns minutos.';
+    if (e && e.status === 413) return 'O pacote ficou grande demais para enviar.';
+    if (/Failed to fetch|NetworkError|Load failed|fetch falhou|api:nativo/i.test(m)) return 'Sem conexão com o servidor agora.';
+    return m;
   }
 
   function pull(force) {
     if (!logged()) return Promise.resolve(false);
     return api('/api/data').then(function (d) {
-      if (!d.blob) { acct.pulled = true; return false; }
+      if (!d.blob) { acct.pulled = true; acct.rev = d.rev || 0; saveAcct(); return false; }
       if (!force && d.rev === acct.rev) { acct.lastSync = Date.now(); saveAcct(); renderAcct(); return false; }
       return decJson(d.blob, acct.keyB64).then(function (p) {
         acct.pulled = true; acct.rev = d.rev; acct.updatedAt = d.updatedAt || 0; acct.lastSync = Date.now();
         saveAcct();
-        applyPayload(p);
+        var info = mergePayload(p);
+        if (info.profs) { try { loadProfileData(); } catch (eLP) {} }
         renderAcct();
         return true;
+      }).catch(function (eDec) {
+        /* 1.9.159: se a senha mudou em outro aparelho, a chave daqui nao abre mais o
+           pacote. Sair da conta e pedir a senha nova, para nao gravar por cima. */
+        if (eDec && (eDec.name === 'OperationError' || /decrypt|operation/i.test(String(eDec.message || '')))) {
+          acct.token = ''; acct.keyB64 = ''; acct.pushedHash = ''; acct.pulled = false;
+          acct.err = 'A senha da conta mudou em outro aparelho. Entre de novo com a senha nova.';
+          saveAcct(); renderAcct();
+          return false;
+        }
+        throw eDec;
       });
-    }).catch(function (e) { acct.err = e.message || String(e); renderAcct(); return false; });
+    }).catch(function (e) { acct.err = friendlySyncErr(e); renderAcct(); return false; });
   }
 
-  function push() {
+  function push(force) {
     if (!logged() || !acct.pulled) return Promise.resolve(false);
     var p = buildPayload();
+    var h = pinHash(JSON.stringify(p, function (k, v) { return k === 'updatedAt' ? undefined : v; }));
+    if (!force && acct.pushedHash && acct.pushedHash === h) return Promise.resolve(false);
     return encJson(p, acct.keyB64).then(function (blob) {
-      return api('/api/data', { method: 'PUT', body: { blob: blob, rev: acct.rev } });
-    }).then(function (r) {
-      acct.rev = r.rev; acct.updatedAt = r.updatedAt; acct.lastSync = Date.now(); acct.err = '';
-      saveAcct(); renderAcct(); return true;
+      return api('/api/data', { method: 'PUT', body: { blob: blob, rev: acct.rev } }).then(function (r) {
+        acct.rev = r.rev; acct.updatedAt = r.updatedAt; acct.lastSync = Date.now(); acct.err = '';
+        acct.pushedHash = h; saveAcct(); renderAcct(); return true;
+      });
     }).catch(function (e) {
-      acct.err = e.message || String(e); renderAcct(); return false;
+      /* 1.9.159: o outro aparelho enviou primeiro. Busca, junta e tenta de novo uma vez. */
+      if (e && e.status === 409 && !force) {
+        return pull(true).then(function () { return push(true); });
+      }
+      acct.err = friendlySyncErr(e); saveAcct(); renderAcct(); return false;
     });
   }
 
   function scheduleSync() {
     if (!logged()) return;
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(function () { push(); }, 2000);
+    syncTimer = setTimeout(function () { push(); }, 8000);
+  }
+  /* resumo do que foi para a conta na primeira entrada (migracao das listas locais) */
+  function migrText() { try { return localStorage.getItem('sinal.migr.v1') || ''; } catch (e) { return ''; } }
+  function migrSave(t) { try { localStorage.setItem('sinal.migr.v1', String(t || '')); } catch (e) {} }
+  function migrClear() { try { localStorage.removeItem('sinal.migr.v1'); } catch (e) {} }
+  function migrationSummary() {
+    var lists = 0, files = 0, favs = 0;
+    state.playlists.forEach(function (pl) {
+      if (pl.builtin) return;
+      if (pl.url) lists++; else files++;
+    });
+    state.profiles.forEach(function (pr) { favs += favCount(read(K_FAV + '.' + pr.id, {}) || {}); });
+    var t = lists + (lists === 1 ? ' lista' : ' listas') + ', ' +
+      state.profiles.length + (state.profiles.length === 1 ? ' perfil' : ' perfis') + ' e ' +
+      favs + (favs === 1 ? ' favorito' : ' favoritos') + ' na conta.';
+    if (files) t += ' ' + files + (files === 1 ? ' lista de arquivo fica so aqui.' : ' listas de arquivo ficam so aqui.');
+    return t;
+  }
+
+  /* 1.9.159: manda so o verificador. Se o rele ainda for o antigo (so entende senha
+     crua), o app cai no jeito velho e continua funcionando ate o rele ser atualizado. */
+  function apiAuth(create, mail, ver, pass, dev) {
+    var path = create ? '/api/signup' : '/api/login';
+    return api(path, { auth: false, body: { email: mail, auth: ver, device: dev } })
+      .catch(function (e) {
+        var m = String((e && e.message) || e);
+        if (m === 'senha_curta' || m === 'rota' || (e && e.status === 400)) {
+          acct.legacy = true;
+          try { diag('conta:rele', 'antigo, indo pelo jeito antigo'); } catch (eL) {}
+          return api(path, { auth: false, body: { email: mail, p: pass, device: dev } });
+        }
+        throw e;
+      });
   }
 
   function doLogin(u, p, create) {
     if (!cryptoOK()) { acct.err = 'Este navegador não suporta a criptografia necessária.'; renderAcct(); renderGate(); return Promise.resolve(false); }
+    var mail = String(u || '').trim().toLowerCase();
+    if (!/^[^@\s]{1,64}@[^@\s]{1,}\.[a-z]{2,}$/.test(mail)) { acct.err = 'Digite um e-mail válido.'; renderAcct(); renderGate(); return Promise.resolve(false); }
+    if (String(p || '').length < 6) { acct.err = 'A senha precisa de pelo menos 6 caracteres.'; renderAcct(); renderGate(); return Promise.resolve(false); }
     acct.busy = true; acct.err = ''; renderAcct(); renderGate();
     var dev = state.tv ? 'TV' : (/Android|iPhone/i.test(navigator.userAgent) ? 'Celular' : 'Navegador');
-    return api(create ? '/api/signup' : '/api/login', { auth: false, body: { email: String(u || '').trim().toLowerCase(), p: p, device: dev } })
-      .then(function (r) {
-        return deriveKeyB64(p, 'sinal-e2e|' + r.user).then(function (k) {
-          acct.user = r.user; acct.token = r.token; acct.device = r.device; acct.keyB64 = k;
-          acct.rev = 0; acct.updatedAt = 0; acct.lastSync = Date.now();
-          saveAcct(); acct.busy = false; renderAcct();
-          return pull(true).then(function () { return push(); });
-        });
-      })
-      .then(function () { acct.busy = false; renderAcct(); renderGate(); toast(create ? 'Conta criada' : 'Conectado'); return true; })
-      .catch(function (e) {
-        acct.busy = false;
-        acct.err = e.message === 'usuario_existe' ? 'Esse e-mail já tem conta. Use Entrar.'
-          : e.message === 'senha_errada' ? 'Senha errada.'
-          : e.message === 'nao_encontrado' ? 'E-mail não encontrado. Se for a primeira vez, toque em Criar conta.'
-          : e.message === 'email_invalido' ? 'Digite um e-mail válido.'
-          : e.message === 'senha_curta' ? 'A senha precisa de pelo menos 6 caracteres.'
-          : /Failed to fetch|NetworkError/i.test(e.message || '') ? 'Não consegui falar com o servidor de sincronização.'
-          : e.message;
-        renderAcct(); renderGate();
-        return false;
+    /* 1.9.159: daqui pra frente vai so o verificador (PBKDF2 da senha feito no aparelho).
+       A senha em si nao sai daqui, e o servidor nao consegue derivar a chave do pacote. */
+    return authVerifier(p, mail).then(function (ver) {
+      return apiAuth(create, mail, ver, p, dev);
+    }).then(function (r) {
+      return deriveKeyB64(p, 'sinal-e2e|' + r.user).then(function (k) {
+        acct.user = r.user; acct.token = r.token; acct.device = r.device; acct.keyB64 = k;
+        acct.rev = 0; acct.updatedAt = 0; acct.lastSync = Date.now(); acct.pushedHash = '';
+        saveAcct();
+        /* busca o que ja existe na conta, junta com o que esta aqui (migracao) e envia */
+        return pull(true).then(function () { return push(true); });
       });
+    }).then(function () {
+      acct.busy = false;
+      migrSave(migrationSummary());
+      renderAcct(); renderGate();
+      toast(create ? 'Conta criada' : 'Conectado');
+      return true;
+    }).catch(function (e) {
+      acct.busy = false;
+      var m = String((e && e.message) || e);
+      acct.err = m === 'usuario_existe' ? 'Esse e-mail já tem conta. Use Entrar.'
+        : m === 'senha_errada' ? 'Senha errada.'
+        : m === 'nao_encontrado' ? 'E-mail não encontrado. Se for a primeira vez, toque em Criar conta.'
+        : m === 'email_invalido' ? 'Digite um e-mail válido.'
+        : m === 'senha_curta' ? 'A senha precisa de pelo menos 6 caracteres.'
+        : m === 'muitas_tentativas' ? 'Muitas tentativas seguidas. Espere 15 minutos.'
+        : m === 'conta_antiga' ? 'Essa conta é de um teste antigo. Toque em Criar conta com o mesmo e-mail para começar de novo.'
+        : friendlySyncErr(e);
+      renderAcct(); renderGate();
+      return false;
+    });
   }
 
+  /* 1.9.159: troca de senha. O pacote novo (cifrado com a chave nova) vai junto, para
+     nunca ficar senha nova com pacote velho. */
+  function doChangePass(oldP, newP) {
+    if (!logged()) return;
+    if (String(newP || '').length < 6) { acct.err = 'A nova senha precisa de pelo menos 6 caracteres.'; renderAcct(); return; }
+    acct.busy = true; acct.err = ''; renderAcct();
+    var mail = acct.user;
+    authVerifier(oldP, mail).then(function (oldVer) {
+      return authVerifier(newP, mail).then(function (newVer) {
+        return deriveKeyB64(newP, 'sinal-e2e|' + mail).then(function (newKey) {
+          var p = buildPayload();
+          return encJson(p, newKey).then(function (blob) {
+            return api('/api/password', { method: 'POST', body: { auth: oldVer, newAuth: newVer, rev: acct.rev, blob: blob } });
+          }).then(function (r) {
+            acct.keyB64 = newKey;
+            acct.rev = (r && r.rev) || acct.rev;
+            acct.pushedHash = ''; acct.lastSync = Date.now(); acct.err = '';
+            saveAcct(); acct.busy = false; acctPwd = false; renderAcct();
+            toast('Senha trocada');
+          });
+        });
+      });
+    }).catch(function (e) {
+      acct.busy = false;
+      var m = String((e && e.message) || e);
+      acct.err = m === 'senha_errada' ? 'A senha atual não confere.' : friendlySyncErr(e);
+      renderAcct();
+    });
+  }
   function doLogout() {
     var t = acct.token;
     acct.user = ''; acct.token = ''; acct.device = ''; acct.keyB64 = ''; acct.rev = 0; acct.updatedAt = 0; acct.devices = []; acct.pulled = false;
@@ -12364,10 +12584,12 @@
       '<button class="btn primary" id="aStartPair">Conectar com o celular</button>';
   }
 
+  var acctPwd = false;
   function renderAcct() {
     var box = $('aBody');
     if (!box) return;
     var h = '';
+    var guard = '<p class="fine" style="margin-top:10px">Guarde a senha: ela é a chave dos seus dados. Se esquecer, o que está na conta não volta (o que está neste aparelho continua aqui).</p>';
     if (!cryptoOK()) {
       h = '<p class="fine">Este navegador não tem o suporte de criptografia necessário para sincronizar com segurança.</p>';
     } else if (!logged() && !syncOn()) {
@@ -12383,19 +12605,49 @@
         '<input id="aPass" type="password" placeholder="mínimo 6 caracteres"></div>' +
         '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<button class="btn primary" id="aIn">Entrar</button>' +
-        '<button class="btn" id="aUp">Criar conta</button></div>' +
+        '<button class="btn" id="aUp">Criar conta</button></div>' + guard +
         (acct.err ? '<p class="fine" style="color:var(--warn)">' + esc(acct.err) + '</p>' : '');
     } else {
+      var subEl = document.querySelector('#acct .sheet > .sub');
+      if (subEl) subEl.style.display = 'none';
       var ago = acct.lastSync ? Math.round((Date.now() - acct.lastSync) / 1000) : -1;
       var st = acct.err ? '<span style="color:var(--warn)">' + esc(acct.err) + '</span>'
         : ago < 0 ? 'ainda não sincronizou'
         : ago < 60 ? 'sincronizado agora'
         : 'sincronizado há ' + Math.round(ago / 60) + ' min';
       h += '<p class="sub">Conectado como <b>' + esc(acct.user) + '</b> · ' + st + '</p>';
+      var mg = migrText();
+      if (mg) {
+        h += '<div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+          '<p class="fine" style="margin:0;flex:1;min-width:180px">' + esc(mg) + '</p>' +
+          '<button class="btn ghost" id="aMigrOk">Entendi</button></div>';
+      }
       h += '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<button class="btn primary" id="aSync">Sincronizar agora</button>' +
         '<button class="btn" id="aOut">Sair</button></div>';
-      if (state.tv) h += pairBlockHTML();
+      h += '<div class="sep"></div>';
+      if (acctPwd) {
+        h += '<p class="sub">Trocar a senha da conta</p>' +
+          '<div class="field"><label for="aPwdOld">Senha atual</label><input id="aPwdOld" type="password"></div>' +
+          '<div class="field"><label for="aPwdNew">Nova senha</label><input id="aPwdNew" type="password" placeholder="mínimo 6 caracteres"></div>' +
+          '<div class="field"><label for="aPwdNew2">Repita a nova senha</label><input id="aPwdNew2" type="password"></div>' +
+          '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="aPwdGo">Salvar nova senha</button>' +
+          '<button class="btn ghost" id="aPwdNo">Cancelar</button></div>' + guard;
+      } else if (acct.legacy) {
+        h += '<p class="fine">O servidor de sincronização ainda é o antigo. Trocar a senha e sair de todos os aparelhos ficam disponíveis assim que ele for atualizado.</p>';
+      } else if (true) {
+        h += '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="aPwdOpen">Trocar senha</button>' +
+          '<button class="btn ghost" id="aAllOut">Sair de todos os aparelhos</button>' +
+          (state.tv && !pairCode ? '<button class="btn" id="aStartPair">Conectar com o celular</button>' : '') + '</div>';
+      }
+      if (state.tv) {
+        /* 1.9.159: na TV o pareamento aparece como codigo (o QR fica na tela propria) */
+        if (pairCode) {
+          h += '<div class="row" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
+            '<p class="fine" style="margin:0">No celular: Conta, Conectar uma TV, digite</p>' +
+            '<b style="font-size:26px;letter-spacing:4px">' + esc(pairCode) + '</b></div>';
+        }
+      }
       if (!state.tv) {
         h += '<div class="sep"></div><p class="sub">Conectar uma TV: digite o código que aparece na TV.</p>' +
           '<div class="field"><label for="aCode">Código de 6 dígitos</label>' +
@@ -12416,8 +12668,25 @@
     var $i = function (id) { return document.getElementById(id); };
     if ($i('aIn')) $i('aIn').onclick = function () { doLogin($i('aUser').value, $i('aPass').value, false); };
     if ($i('aUp')) $i('aUp').onclick = function () { doLogin($i('aUser').value, $i('aPass').value, true); };
-    if ($i('aSync')) $i('aSync').onclick = function () { pull(true).then(function () { return push(); }); };
+    if ($i('aSync')) $i('aSync').onclick = function () { pull(true).then(function () { return push(true); }); };
     if ($i('aOut')) $i('aOut').onclick = doLogout;
+    if ($i('aMigrOk')) $i('aMigrOk').onclick = function () { migrClear(); renderAcct(); };
+    if ($i('aPwdOpen')) $i('aPwdOpen').onclick = function () { acctPwd = true; acct.err = ''; renderAcct(); };
+    if ($i('aPwdNo')) $i('aPwdNo').onclick = function () { acctPwd = false; acct.err = ''; renderAcct(); };
+    if ($i('aPwdGo')) $i('aPwdGo').onclick = function () {
+      var a = $i('aPwdOld') ? $i('aPwdOld').value : '';
+      var b = $i('aPwdNew') ? $i('aPwdNew').value : '';
+      var c2 = $i('aPwdNew2') ? $i('aPwdNew2').value : '';
+      if (b !== c2) { acct.err = 'A nova senha e a repetição não são iguais.'; renderAcct(); return; }
+      doChangePass(a, b);
+    };
+    if ($i('aAllOut')) $i('aAllOut').onclick = function () {
+      if (!logged()) return;
+      api('/api/devices/all', { method: 'DELETE', body: {} }).catch(function () {}).then(function () {
+        doLogout();
+        toast('Saímos de todos os aparelhos');
+      });
+    };
     if ($i('aStartPair')) $i('aStartPair').onclick = startPair;
     if ($i('aPairGo')) $i('aPairGo').onclick = function () { pairFromPhone($i('aCode').value); };
     box.querySelectorAll('[data-unpair]').forEach(function (b) {
@@ -12427,7 +12696,6 @@
       };
     });
   }
-
   function renderGate() {
     var box = $('gBody');
     if (!box) return;
@@ -12458,6 +12726,7 @@
         '<div class="row" style="display:flex;gap:10px">' +
         '<button class="btn primary" id="gIn">Entrar</button>' +
         '<button class="btn" id="gUp">Criar conta</button></div>' +
+        '<p class="fine" style="margin-top:10px">Guarde a senha: ela é a chave dos seus dados. Se esquecer, o que está na conta não volta (o que está neste aparelho continua aqui).</p>' +
         (acct.err ? '<p class="fine" style="color:var(--warn);margin-top:10px">' + esc(acct.err) + '</p>' : '');
       if (state.tv) {
         h += '<div class="sep"></div>' + pairBlockHTML();
@@ -12493,8 +12762,20 @@
     render();
     try { focusHomeTile(); } catch (e) {}
   }
+  /* 1.9.159 (decisao dele): a tela de entrar so aparece para quem ainda nao tem lista
+     nenhuma neste aparelho. Quem ja usa entra direto e o login mora na Configuracao. */
+  function hasOwnList() {
+    for (var i = 0; i < (state.playlists || []).length; i++) {
+      var pl = state.playlists[i];
+      if (!pl || pl.builtin) continue;
+      if (pl.url) return true;
+      try { if (localStorage.getItem(K_TXT + pl.id)) return true; } catch (e) {}
+    }
+    return false;
+  }
   function gateNeeded() {
     if (/[?&]addlist=/.test(location.search)) return false;
+    if (hasOwnList()) return false;
     if (logged() || !$('gate')) return false;
     try { if (localStorage.getItem('sinal.gate.skip.v1') === '1') return false; } catch (e) {}
     try { if (sessionStorage.getItem('sinal.gate.skip') === '1') return false; } catch (e) {}
@@ -12509,7 +12790,11 @@
     renderAcct();
     if (!logged()) return;
     pull(false);
-    setInterval(function () { try { if (document.hidden) return; pull(false); } catch (e) {} }, 60000);
+    /* 1.9.159: de 5 em 5 minutos (o KV gratis tem limite de leitura e escrita), e
+       depois de buscar, envia se algo mudou aqui. */
+    setInterval(function () {
+      try { if (document.hidden) return; pull(false).then(function () { return push(); }); } catch (e) {}
+    }, 300000);
   }
 
 
