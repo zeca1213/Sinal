@@ -1270,7 +1270,7 @@
   'use strict';
 
   var BR_LIST = 'https://iptv-org.github.io/iptv/countries/br.m3u';
-  window.SINAL_VER = '1.9.156';
+  window.SINAL_VER = '1.9.157';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -4274,25 +4274,34 @@
 
   /* ---- 1.9.9: Listas, Configuração e Diagnóstico como telas cheias (no modo TV) ---- */
   function renderListsView(grid) {
-    var h = '<div class="lv"><div class="lvt">Suas listas</div>';
+    /* 1.9.157 (item 5 dele): a tela Listas vale para todos os perfis menos o Kids.
+       Perfil comum so troca de lista e escolhe a lista padrao dele; adicionar,
+       atualizar e remover continuam sendo so do Adm. */
+    var adm = true;
+    try { adm = isAdm(); } catch (eLAdm) { adm = true; }
+    var mineId = profListId();
+    /* na tela do controle a altura e curta: o aviso vai no titulo, sem gastar linha */
+    var h = '<div class="lv"><div class="lvt">Suas listas' +
+      (adm ? '' : ' <span class="ver">· você escolhe a lista e a padrão; só o Adm edita</span>') + '</div>';
     if (!state.playlists.length) {
       h += '<div class="lvempty">Nenhuma lista ainda. Use "Adicionar lista" para colar o link ou o conteúdo.</div>';
     }
     for (var i = 0; i < state.playlists.length; i++) {
       var pl = state.playlists[i];
       var cur = pl.id === state.loaded;
-      var isDef = (defListId() === pl.id);
+      var isDef = (mineId === pl.id) || (adm && !mineId && defListId() === pl.id);
       h += '<div class="lvrow' + (cur ? ' on' : '') + '">' +
         '<div class="lvn"><strong>' + esc(pl.name) + (isDef ? ' \u00b7 padr\u00e3o' : '') + '</strong><span>' +
         (cur ? 'em uso · ' : '') + (pl.url ? 'link' : 'conteúdo colado') +
         (pl.error ? ' · erro: ' + esc(friendlyError(String(pl.error)).slice(0, 90)) : '') + '</span></div>' +
         '<button class="btn" data-pl-open="' + i + '">abrir</button>' +
         '<button class="btn' + (isDef ? ' primary' : '') + '" data-pl-def="' + i + '">' +
-        (isDef ? 'padr\u00e3o \u2713' : 'usar no in\u00edcio') + '</button>' +
-        '<button class="btn" data-pl-upd="' + i + '">atualizar</button>' +
-        '<button class="btn" data-pl-rm="' + i + '">remover</button></div>';
+        (isDef ? 'padrão \u2713' : 'usar como padrão') + '</button>' +
+        (adm ? '<button class="btn" data-pl-upd="' + i + '">atualizar</button>' +
+        '<button class="btn" data-pl-rm="' + i + '">remover</button>' : '') + '</div>';
     }
-    h += '<div class="lvacts"><button class="btn primary" data-pl-add="1">Adicionar lista</button>' +
+    h += '<div class="lvacts">' +
+      (adm ? '<button class="btn primary" data-pl-add="1">Adicionar lista</button>' : '') +
       '<button class="btn" data-view-home="1">Voltar</button></div></div>';
     grid.innerHTML = h;
   }
@@ -9160,7 +9169,7 @@
       h = '<p class="fine">Nenhuma lista neste aparelho. Peça ao perfil Adm para adicionar.</p>';
     }
     state.playlists.forEach(function (pl, i) {
-      var tag = (cur === pl.id) ? 'em uso' : (defId === pl.id ? 'padrão do Adm' : '');
+      var tag = (cur === pl.id) ? 'em uso' : (defId === pl.id ? 'padrão' : '');
       h += '<div class="pitem"><div class="n"><strong>' + esc(pl.name || ('Lista ' + (i + 1))) + '</strong>' +
         '<span>' + esc(tag || (pl.url ? 'lista do aparelho' : 'conteúdo colado')) + '</span></div>' +
         '<button data-pp="' + i + '">' + (cur === pl.id ? 'em uso' : 'usar') + '</button></div>';
@@ -9521,7 +9530,17 @@
       if (pld) {
         var pdi = +pld.getAttribute('data-pl-def');
         var pdl = state.playlists[pdi];
-        if (pdl) { setDefList(pdl.id); toast('Esta lista abre no in\u00edcio'); }
+        if (pdl) {
+          /* item 5: a lista padrao e de cada perfil. No Adm ela tambem vira a padrao
+             do aparelho (K_DEF), como ja era. */
+          var prD = null;
+          try { prD = profObj(state.profile); } catch (ePD0) { prD = null; }
+          if (prD) { prD.plId = pdl.id; prD.updatedAt = Date.now(); try { saveProfiles(); } catch (ePD1) {} }
+          if (isAdm()) { try { localStorage.setItem(K_DEF, pdl.id); } catch (ePD2) {} }
+          try { render(); } catch (ePD3) {}
+          try { renderTVHome(); } catch (ePD4) {}
+          toast(isAdm() ? 'Esta lista abre no início' : 'Este perfil abre nesta lista');
+        }
         return;
       }
       var plu = e.target.closest('[data-pl-upd]');
@@ -10965,7 +10984,7 @@
       diag('ui:toque', String(what));
       if (what === 'lists') {
         if (isKids()) return;
-        if (!isAdm()) { openPickList(); return; }   /* 1.9.51: perfil comum escolhe, nao edita */
+        /* 1.9.157 (item 5): perfil comum entra na tela Listas; editar e que fica no Adm */
         openTab('lists');
         return;
       }
@@ -11198,7 +11217,9 @@
         if (pp.adm === true && !hasAdm) hasAdm = true; else pp.adm = false;
       }
       if (!hasAdm && p.list.length) p.list[0].adm = true;
-      for (var pa = 0; pa < p.list.length; pa++) if (p.list[pa].adm) p.list[pa].pin = '';
+      /* 1.9.156 (item 4 dele): o Adm tambem define a senha dele no primeiro acesso.
+         Antes o pin do Adm era zerado a cada abertura e a senha do Adm era so a do
+         aparelho (PIN_KEY). Agora cada perfil tem a SUA senha, sem misturar. */
       /* 1.9.45 (item 17): o perfil Kids ja vem no app, uma vez so. Se ele
          apagar, nao volta (kidsSeeded fica gravado). */
       var hasKids = false;
@@ -11228,9 +11249,32 @@
     return state.profiles.length ? state.profiles[0] : null;
   }
   /* sair do infantil e trocar de perfil pedem a senha do Adm (item 17/19) */
+  /* 1.9.156 (item 4 dele): sair do Kids aceita a senha de QUALQUER perfil adulto com
+     senha definida - nao mais uma senha unica do Adm. Sem nenhum adulto com senha, cai
+     na senha do aparelho (se existir). As senhas continuam separadas: para ENTRAR num
+     perfil so vale a senha daquele perfil. */
+  function adultPins() {
+    var out = [];
+    try {
+      for (var i = 0; i < (state.profiles || []).length; i++) {
+        var p = state.profiles[i];
+        if (p && p.adm && p.pin) out.push(p);
+      }
+    } catch (eAP) {}
+    return out;
+  }
   function requireAdmPin(cb) {
-    var a = admProf();
-    if (a && a.pin) { openPinFor(a, cb); return; }
+    var adults = adultPins();
+    if (adults.length) {
+      PINCHECK = function (v) {
+        for (var i = 0; i < adults.length; i++) {
+          if (pinHash2(v) === adults[i].pin || pinHash(v) === adults[i].pin) return true;
+        }
+        return false;
+      };
+      openPin('enter', cb);
+      return;
+    }
     requirePin(cb);
   }
   /* 1.9.45 (item 19): bonequinhos (homem, mulher, animal, crianca) */
@@ -11467,8 +11511,9 @@
         '<button data-av="' + esc(pr.id) + '">boneco</button>' +
         (pr.adm ? '<button data-admpin="1">' + (pinExists() ? 'trocar senha' : 'criar senha') + '</button>' +
           '<button data-sec="1">pergunta</button>'
-          : '<button data-pin="' + esc(pr.id) + '">' + (pr.pin ? 'nova senha' : 'senha') + '</button>' +
-            (pr.pin ? '<button data-nopin="' + esc(pr.id) + '">tirar senha</button>' : '')) +
+          : (pr.kids ? '' :
+            '<button data-pin="' + esc(pr.id) + '">' + (pr.pin ? 'nova senha' : 'definir senha') + '</button>' +
+            (pr.pin ? '<button data-nopin="' + esc(pr.id) + '">zerar senha</button>' : ''))) +
         (state.profiles.length > 1 && !pr.adm ? '<button data-delp="' + esc(pr.id) + '">apagar</button>' : '') +
         '</div>';
     }).join('') + '</div>';
@@ -11496,8 +11541,11 @@
       b.onclick = function () {
         var id = b.getAttribute('data-use'), pr = profObj(id);
         if (!pr) return;
-        if (pr.pin && !pr.adm) { openPinFor(pr, function () { setProfile(id); renderProfiles(); }); return; }
-        setProfile(id); renderProfiles();
+        /* 1.9.156 (item 4): a senha e a do PERFIL, vale tambem para o Adm. Sem senha,
+           e primeiro acesso: a pessoa cria a dele agora. */
+        if (pr.pin) { openPinFor(pr, function () { setProfile(id); renderProfiles(); }); return; }
+        if (pr.kids) { setProfile(id); renderProfiles(); return; }
+        openPinSet(pr, function (ok) { if (ok) { setProfile(id); renderProfiles(); toast('Senha do perfil ' + pr.name + ' criada'); } });
       };
     });
     box.querySelectorAll('[data-ren]').forEach(function (b) {
@@ -11537,7 +11585,8 @@
         var id = b.getAttribute('data-nopin'), pr = profObj(id);
         if (!pr) return;
         pr.pin = ''; pr.updatedAt = Date.now();
-        saveProfiles(); renderProfiles(); toast('Senha removida');
+        saveProfiles(); renderProfiles();
+        toast('Senha de ' + pr.name + ' zerada: no proximo acesso ele escolhe uma nova');
       };
     });
     box.querySelectorAll('[data-delp]').forEach(function (b) {
@@ -11594,11 +11643,15 @@
     if (foot) {
       var temKids = false;
       for (var i = 0; i < state.profiles.length; i++) if (state.profiles[i].kids) temKids = true;
-      if (temKids && !pinExists()) {
-        foot.innerHTML = '<p class="fine" style="margin-top:10px">Para o perfil Kids precisar de senha na hora de sair, defina a senha do Adm.</p>' +
+      if (temKids && !adultPins().length && !pinExists()) {
+        foot.innerHTML = '<p class="fine" style="margin-top:10px">Para sair do Kids pedir senha, defina a senha de um perfil adulto (serve a de qualquer um).</p>' +
           '<button class="btn" id="whoSetPin">Definir senha do Adm</button>';
         var bs = document.getElementById('whoSetPin');
-        if (bs) bs.onclick = function () { openPin('create', function () { renderWho(); toast('Senha do Adm salva'); }); };
+        if (bs) bs.onclick = function () {
+          var a = admProf();
+          if (a) openPinSet(a, function () { renderWho(); toast('Senha do Adm salva'); });
+          else openPin('create', function () { renderWho(); toast('Senha do Adm salva'); });
+        };
       } else { foot.innerHTML = ''; }
     }
   }
@@ -11616,7 +11669,10 @@
        proprio perfil, se ele tiver uma. */
     var open = function () {
       if (pr.pin) { openPinFor(pr, go); return; }
-      go();
+      /* 1.9.156 (item 4): perfil sem senha = primeiro acesso (ou senha zerada pelo
+         Adm). A pessoa define a senha agora, uma vez so. Kids nao pede senha. */
+      if (pr.kids) { go(); return; }
+      openPinSet(pr, function (ok) { if (ok) go(); });
     };
     if (isKids() && !pr.kids) { requireAdmPin(open); return; }
     open();
@@ -13546,6 +13602,8 @@
     state.tab = tab;
     if (tab === 'lists') {
       if (state.tv) { state.view = 'lists'; render(); setTimeout(function () { focusFirstIn('#grid'); }, 30); return; }
+      /* 1.9.157 (item 5): no celular o perfil comum so escolhe a lista */
+      if (!isAdm()) { openPickList(); return; }
       renderTVHome(); openModal(); return;
     }
     if (tab === 'config') {
@@ -14566,6 +14624,82 @@
     };
   }
 
+  /* ---------------- 1.9.157 (item 6): trava de acesso do site publico ----------------
+     Pedido dele ("por enquanto"): quem abrir o endereco do site sem o codigo nao usa
+     o app. Vale SO no endereco publico (GitHub Pages). Dentro do APK a pagina vem do
+     proprio aparelho e a trava nao aparece.
+     O codigo nao fica escrito na pagina: guardamos so o resumo (SHA-256) dele. */
+  var WEBLOCK_HOST = 'zeca1213.github.io';
+  var WEBLOCK_OK = ['sha:4d61f3d638729977e915a4a8e88fb982e95ccc370b6dbe92a8857f6af6a5cea1',
+                    'djb:e13ff7cbc341c2a5'];
+  var K_WEBLOCK = 'sinal.weblock.v1';
+  function webLockNeeded() {
+    var host = '';
+    try { host = String(location.hostname || '').toLowerCase(); } catch (eWL0) { host = ''; }
+    if (host !== WEBLOCK_HOST) return false;
+    try { return WEBLOCK_OK.indexOf(localStorage.getItem(K_WEBLOCK)) < 0; } catch (eWL1) { return true; }
+  }
+  function webLockHash(txt) {
+    var s = String(txt == null ? '' : txt).trim();
+    try {
+      if (window.crypto && crypto.subtle && crypto.subtle.digest && window.TextEncoder) {
+        var buf = new TextEncoder().encode('sinal|' + s);
+        return crypto.subtle.digest('SHA-256', buf).then(function (h) {
+          var b = new Uint8Array(h), o = '';
+          for (var i = 0; i < b.length; i++) o += ('0' + b[i].toString(16)).slice(-2);
+          return 'sha:' + o;
+        });
+      }
+    } catch (eWL2) {}
+    var h1 = 5381, h2 = 52711, i;
+    for (i = 0; i < s.length; i++) {
+      h1 = ((h1 * 33) ^ s.charCodeAt(i)) >>> 0;
+      h2 = ((h2 * 31) ^ s.charCodeAt(i)) >>> 0;
+    }
+    return Promise.resolve('djb:' + h1.toString(16) + h2.toString(16));
+  }
+  function showWebLock(done) {
+    try { diag('web:trava', 'pedindo codigo'); } catch (eWL3) {}
+    var el = document.createElement('div');
+    el.id = 'weblock';
+    el.setAttribute('style', 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;background:#0b0e14;display:flex;align-items:center;justify-content:center;padding:16px');
+    el.innerHTML = '<div style="max-width:420px;width:100%;text-align:center;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif">' +
+      '<div style="font-size:36px;font-weight:800;letter-spacing:1px;color:#eef2ff;margin-bottom:4px">Sinal</div>' +
+      '<p style="color:#9fb0cc;font-size:15px;margin:0 0 18px">Digite o código de acesso</p>' +
+      '<input id="wlCode" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="12" ' +
+        'style="width:100%;height:56px;border-radius:12px;border:1px solid #2a3550;background:#141a26;color:#fff;font-size:24px;text-align:center;letter-spacing:6px">' +
+      '<div id="wlMsg" style="color:#ff8a8a;font-size:14px;min-height:20px;margin:10px 0 0"></div>' +
+      '<button id="wlOk" style="margin-top:6px;width:100%;height:52px;border-radius:12px;border:0;background:#3b6ef6;color:#fff;font-size:17px;font-weight:700">Entrar</button>' +
+      '<p style="color:#5f6f8c;font-size:12px;margin:14px 0 0">Acesso do Sinal</p></div>';
+    document.body.appendChild(el);
+    var inp = el.querySelector('#wlCode'), msg = el.querySelector('#wlMsg'), ok = el.querySelector('#wlOk');
+    var tentando = false;
+    function tentar() {
+      if (tentando) return;
+      var v = String((inp && inp.value) || '').trim();
+      if (!v) { if (msg) msg.textContent = 'Digite o código'; if (inp) inp.focus(); return; }
+      tentando = true;
+      webLockHash(v).then(function (h) {
+        tentando = false;
+        if (WEBLOCK_OK.indexOf(h) >= 0) {
+          try { localStorage.setItem(K_WEBLOCK, h); } catch (eWL4) {}
+          try { el.parentNode.removeChild(el); } catch (eWL5) {}
+          try { diag('web:trava', 'liberou'); } catch (eWL6) {}
+          if (done) done();
+          return;
+        }
+        if (msg) msg.textContent = 'Código incorreto';
+        try { diag('web:trava', 'codigo errado'); } catch (eWL7) {}
+        if (inp) { inp.value = ''; try { inp.focus(); } catch (eWL8) {} }
+      }).catch(function () { tentando = false; if (msg) msg.textContent = 'Não consegui conferir. Tente de novo.'; });
+    }
+    if (ok) ok.onclick = tentar;
+    if (inp) {
+      inp.addEventListener('keydown', function (e) { if (e && e.key === 'Enter') { e.preventDefault(); tentar(); } });
+      setTimeout(function () { try { inp.focus(); } catch (eWL9) {} }, 80);
+    }
+  }
+
   function boot() {
     try {
       try {
@@ -14628,6 +14762,9 @@
     }
   }
 
+  /* 1.9.157 (item 6): com a trava do site na frente, o app so inicializa depois do
+     codigo certo. No APK, webLockNeeded() e falso e o app abre direto como sempre. */
+  function startSinal() {
   boot();
   try { logWebViewInfo(); } catch (eWV) {}
   try { wireTvAdd(); } catch (e) {}
@@ -14654,6 +14791,8 @@
     if (state.ui && (state.ui.mode === 'movie' || state.ui.mode === 'series')) state.tab = state.ui.mode;
     renderTVHome();
   } catch (e) {}
+  }
+  if (webLockNeeded()) { showWebLock(startSinal); } else { startSinal(); }
 })();
 </script>
 </body>

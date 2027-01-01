@@ -1,6 +1,7 @@
 {
- "version": "1.9.155",
+ "version": "1.9.157",
+ "versionCode": 166,
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Versao publicada. Correcoes de busca, favoritos de serie e aviso de lista offline.",
- "size": "393 KB"
+ "notes": "Senhas por perfil com primeiro acesso, saida do Kids com a senha de qualquer adulto, botao de Adm para zerar senha, tela Listas liberada para os perfis (menos Kids) com lista padrao por perfil e trava de acesso no site.",
+ "size": "398 KB"
 }
