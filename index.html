@@ -1339,7 +1339,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.171';
+  window.SINAL_VER = '1.9.172';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -11633,8 +11633,10 @@
        tratava como perfil adulto e o filtro do infantil nunca rodava nele. */
     state.profiles.push({ id: id, name: name, av: av || 'kid', pin: '', adm: false, kids: (av === 'kid'), updatedAt: Date.now() });
     saveProfiles();
-    setProfile(id);
+    /* 1.9.172 (ele: "quando criei um perfil ele mudou automaticamente para o criado"):
+       criar perfil so cria. Quem troca de perfil e a tela "Quem esta assistindo?". */
     renderProfiles();
+    renderProfBtn();
     scheduleSync();
   }
 

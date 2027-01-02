@@ -1,8 +1,8 @@
 {
- "version": "1.9.171",
- "versionCode": 180,
+ "version": "1.9.172",
+ "versionCode": 181,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Perfil criado com o bonequinho Crianca agora entra como perfil infantil de verdade (era por isso que o filtro do Kids nao rodava nos perfis novos). A classificacao dos titulos ja aprendida no aparelho nao se perde mais ao trocar de conta. E a senha do Adm nao e mais pedida duas vezes seguidas.",
+ "notes": "Criar perfil agora so cria: o app nao troca mais sozinho para o perfil novo, voce continua no perfil em que estava. Junto vai o que ja estava no 1.9.171: perfil Crianca entra como infantil de verdade e a senha do Adm nao e pedida duas vezes.",
  "size": "409 KB"
 }
