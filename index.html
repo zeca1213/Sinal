@@ -1389,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.210';
+  window.SINAL_VER = '1.9.213';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -2888,7 +2888,10 @@
        aviso de novo logo depois de ele apagar. Agora o aviso segue ligado direto do
        comeco ate a gravacao terminar - uma passada so. O tempo limite abaixo evita que
        ele fique preso se a gravacao nao rodar. */
-    try { state.loading = false; state.bootBusy = true; syncLoadSig(); } catch (eLS3) {}
+    /* 1.9.213 (desempenho): a gravacao da copia passou para 6 s depois e em blocos de
+       30 ms, entao o aviso nao precisa mais esperar por ela - uma passada so, e ele
+       apaga junto com a lista pronta. */
+    try { state.loading = false; state.bootBusy = false; syncLoadSig(); } catch (eLS3) {}
     setTimeout(function () {
       try { if (state.bootBusy && !state.loading) { state.bootBusy = false; syncLoadSig(); } } catch (eLS3c) {}
     }, 40000);
@@ -2917,9 +2920,9 @@
        quando a tela ja estiver respondendo. */
     try {
       setTimeout(function () {
-        /* 1.9.89 (engasgo depois que o aviso some): a gravacao da copia entra no aviso de
-           carregando, para o aparelho nao engasgar sem explicacao. */
-        try { state.bootBusy = true; syncLoadSig(); } catch (eSB2) {}
+        /* 1.9.211 (desempenho): a copia agora espera 6 s e vai em blocos de 30 ms, entao
+           nao precisa mais do aviso de carregando aqui - ele reaparecia sozinho depois
+           da home pronta, que era outro incomodo. */
         var _tS2 = Date.now();
         /* 1.9.147 (foto dele: ui:trava 25.511 ms no boot que grava a copia): o
            empacotamento dos 41 mil itens era um laco unico no fio principal. Agora vai em
@@ -2927,13 +2930,15 @@
            o controle no meio. A copia do localStorage so e tentada em lista pequena -
            era ela que inflava a memoria e disparava as pausas longas do coletor. */
         var arrB = new Array(list.length);
-        var iS = 0, passoP = 4000;
+        var iS = 0, passoP = 900;
+        /* 1.9.211 (desempenho): blocos menores - cada bloco de 4.000 itens travava ~250 ms
+           e era isso que dava o engasgo nos primeiros segundos. */
         function passoPack() {
           try {
             var fimP = Math.min(list.length, iS + passoP);
             for (; iS < fimP; iS++) arrB[iS] = packCh(list[iS]);
           } catch (ePK) {}
-          if (iS < list.length) { setTimeout(passoPack, 24); return; }
+          if (iS < list.length) { setTimeout(passoPack, 30); return; }
           try { diag('copia:pack', (Date.now() - _tS2) + ' ms · ' + list.length + ' itens'); } catch (ePK2) {}
           try {
             var _siPack = null;
@@ -2944,7 +2949,7 @@
                 diag('copia:2-idb', (Date.now() - _tS2) + ' ms');
                 diag('boot:salvou', (okB ? 'IndexedDB' : 'sem IndexedDB') + ' · ' + (Date.now() - (state.bootT0 || Date.now())) + ' ms');
                 try { state.bootBusy = false; syncLoadSig(); } catch (eSB3) {}
-                setTimeout(function () { try { topMapFetch(); } catch (eTFB) {} }, 2500);
+                setTimeout(function () { try { topMapFetch(); } catch (eTFB) {} }, 8000);
               }).catch(function () { try { state.bootBusy = false; syncLoadSig(); } catch (eSB4) {} });
           } catch (eSB1) { diag('boot:salvou', 'falhou'); try { state.bootBusy = false; syncLoadSig(); } catch (eSB5) {} }
         }
@@ -2959,7 +2964,7 @@
           }
         } catch (eSL0) { try { diag('copia:1-local', 'falhou'); } catch (eSL1) {} }
         passoPack();
-      }, 2500);
+      }, 6000);
     } catch (eSB0) { diag('boot:salvou', 'falhou'); }
     var tR0 = Date.now();
     render();
@@ -5731,7 +5736,7 @@
         try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), map: j.map })); } catch (eTF3) {}
         TOPMAP = null;
         try { diag('nota:mapa', tp + ' ' + Object.keys(j.map).length + ' em ' + (Date.now() - t0) + ' ms'); } catch (eTF4) {}
-        try { if (state.view === 'browse') render(); } catch (eTF5) {}
+        try { if (state.view === 'grid' && (state.mode === 'movie' || state.mode === 'series')) render(); } catch (eTF5) {}
       }).catch(function (e) { try { diag('nota:mapa', tp + ' falhou ' + ((e && e.message) || '')); } catch (eTF6) {} });
     });
   }
@@ -6659,6 +6664,15 @@
     return VOD_META;
   }
   function vodMetaSave() {
+    /* 1.9.211 (desempenho): gravar o cache inteiro a cada titulo travava a tela enquanto as
+       capas entravam. Agora junta as mudancas e grava uma vez so. */
+    try {
+      if (VODMETA_T) return;
+      VODMETA_T = setTimeout(function () { VODMETA_T = 0; try { vodMetaSaveNow(); } catch (eVSN) {} }, 1500);
+    } catch (eVS0) {}
+  }
+  var VODMETA_T = 0;
+  function vodMetaSaveNow() {
     try {
       var ks = Object.keys(VOD_META);
       if (ks.length > 260) {
@@ -10037,6 +10051,13 @@
     if ($('btnBusca')) $('btnBusca').addEventListener('click', function () { try { gsOpen(); } catch (eGB) {} });
     if ($('gsClose')) $('gsClose').addEventListener('click', function () { try { gsClose(); } catch (eGC) {} });
     if ($('gsRec')) $('gsRec').addEventListener('click', function (e) {
+      var bc = e.target.closest ? e.target.closest('[data-gsrecclear]') : null;
+      if (bc) {
+        try { localStorage.removeItem(gsRecKey()); } catch (eGRC0) {}
+        try { gsRecRender(); } catch (eGRC1) {}
+        try { var b2 = $('gsType'); if (b2) b2.focus(); } catch (eGRC2) {}
+        return;
+      }
       var b = e.target.closest ? e.target.closest('[data-gsrec]') : null;
       if (!b) return;
       var t = b.getAttribute('data-gsrec') || '';
@@ -11703,6 +11724,17 @@
       if ($('modal') && !$('modal').hidden) { closeModal(); return 'handled'; }
       if (state.tv && state.view === 'guide') { state.view = 'grid'; render(); return 'handled'; }
       if (state.tv && state.view === 'epggrid') { state.view = 'grid'; render(); return 'handled'; }
+      /* 1.9.211 (ele: "clico num filme/serie e decido voltar, entao eu volto pra busca"):
+         Voltar do filme ou da serie volta para a janela de busca, com o mesmo termo. */
+      if (GS_BACK_Q && (state.view === 'detail' || (state.view === 'grid' && state.bSeriesOpen))) {
+        var qb = GS_BACK_Q;
+        GS_BACK_Q = '';
+        try { if (state.view === 'detail') backToGrid(); } catch (eGBK1) {}
+        try { state.bSeriesOpen = null; state.bSeasonSel = null; state.view = 'grid'; } catch (eGBK2) {}
+        try { render(); } catch (eGBK3) {}
+        try { gsReopen(qb); } catch (eGBK4) {}
+        return 'handled';
+      }
       if (state.tv && state.view === 'detail') { backToGrid(); return 'handled'; }
       if (state.tv && state.view === 'grid' && state.mode === 'series' && state.bSeriesOpen && state.bSeasonSel !== null && !state.bSeasonAuto) {
         state.bSeasonSel = null; state.bShown = 60;
@@ -13807,6 +13839,8 @@
   /* 1.9.176 (pedido dele): a busca virou janela propria. Digita o nome, aperte OK, e os
      resultados vem em tres linhas: TV, filmes e series. */
   var GS_ROWS = {};
+  var GS_LASTQ = '';
+  var GS_BACK_Q = '';
   function gsKindOf(ch) {
     if (!ch) return 'live';
     if (ch.kind === 'movie') return 'movie';
@@ -13837,6 +13871,8 @@
     if (!l.length) { box.hidden = true; box.innerHTML = ''; return; }
     var h = '';
     for (var i = 0; i < l.length; i++) h += '<button class="btn" data-gsrec="' + esc(l[i]) + '">' + esc(l[i]) + '</button>';
+    /* 1.9.211 (ele: "um botao bem simples ao lado dos cinco nomes para limpar"): limpa a lista */
+    h += '<button class="btn ghost" data-gsrecclear="1" title="Limpar as buscas" aria-label="Limpar as buscas">\u2715 limpar</button>';
     box.innerHTML = h;
     box.hidden = false;
   }
@@ -13886,6 +13922,7 @@
         try { if (state.view === 'grid') render(); } catch (eGCB2) {}
       }
     } catch (eGCB0) {}
+    GS_BACK_Q = '';
     try { focusBack(); } catch (eGSC) {}
   }
   /* 1.9.192 (ele: "ela deve buscar aquele nome no titulo nao necessariamente na ordem"):
@@ -13936,6 +13973,7 @@
     var box = $('gsRes');
     if (!box) return;
     if (q.length < 2) { box.innerHTML = '<p class="fine">Digite pelo menos 2 letras.</p>'; return; }
+    GS_LASTQ = raw;
     try { gsRecAdd(raw); } catch (eGR1) {}
     var out = { live: [], movie: [], series: [] }, seen = {};
     var src = state.channels || [];
@@ -14041,30 +14079,49 @@
     }
     box.innerHTML = total ? h : '<p class="fine">Nada encontrado para "' + esc(q) + '".</p>';
     GS_ROWS = out;
-    /* busca a capa dos cartoes de serie do catalogo (mesmo caminho rapido das capas) */
-    Array.prototype.forEach.call(box.querySelectorAll('[data-gsart]'), function (bA) {
+    /* busca a capa dos cartoes de serie do catalogo (mesmo caminho rapido das capas)
+       1.9.211 (ele: "trouxe as capas, mas nao todas"): antes disparava ate 40 consultas de
+       uma vez e o aparelho engasgava/estourava o limite do rele. Agora vai de 6 em 6. */
+    var alvosA = Array.prototype.slice.call(box.querySelectorAll('[data-gsart]'));
+    var posA = 0;
+    function artProx() {
+      if (posA >= alvosA.length) return;
+      var bA = alvosA[posA++];
       var tA = bA.getAttribute('data-gsart');
       var boxA = bA.querySelector('.gsimg');
-      if (!tA || !boxA || boxA.querySelector('img')) return;
+      if (!tA || !boxA || boxA.querySelector('img')) { artProx(); return; }
+      var solto = false;
+      function solta() { if (solto) return; solto = true; setTimeout(artProx, 50); }
       try {
         vodMeta(tA, function () {
           try {
             var mA = VOD_META[normalize(tA)] || {};
-            if (!mA.art || boxA.querySelector('img')) return;
-            var imgA = document.createElement('img');
-            imgA.src = mA.art;
-            imgA.alt = '';
-            imgA.loading = 'lazy';
-            imgA.decoding = 'async';
-            try { imgA.referrerPolicy = 'no-referrer'; } catch (eGSA1) {}
-            imgA.onerror = function () { try { if (!covRelayFix(imgA)) imgA.style.display = 'none'; } catch (eGSA2) {} };
-            var bphA = boxA.querySelector('.bph');
-            if (bphA) bphA.style.display = 'none';
-            boxA.insertBefore(imgA, boxA.firstChild);
+            if (mA.art && !boxA.querySelector('img')) {
+              var imgA = document.createElement('img');
+              imgA.src = mA.art;
+              imgA.alt = '';
+              imgA.loading = 'lazy';
+              imgA.decoding = 'async';
+              try { imgA.referrerPolicy = 'no-referrer'; } catch (eGSA1) {}
+              imgA.onerror = function () { try { if (!covRelayFix(imgA)) imgA.style.display = 'none'; } catch (eGSA2) {} };
+              var bphA = boxA.querySelector('.bph');
+              if (bphA) bphA.style.display = 'none';
+              boxA.insertBefore(imgA, boxA.firstChild);
+            }
           } catch (eGSA3) {}
+          solta();
         }, { tvOnly: true, noVideos: true, noWiki: true, artOnly: true });
-      } catch (eGSA4) {}
-    });
+      } catch (eGSA4) { solta(); }
+      setTimeout(solta, 9000);
+    }
+    for (var qA = 0; qA < 6 && qA < alvosA.length; qA++) artProx();
+    /* deixa o mapa de series pronto em segundo plano, para o clique nao esperar */
+    setTimeout(function () {
+      try {
+        var s0 = out.series && out.series[0];
+        if (s0 && s0.__gsSerie) seriesWithEps(normalize(s0.__gsSerie));
+      } catch (eGSW) {}
+    }, 500);
     Array.prototype.forEach.call(box.querySelectorAll('[data-gs]'), function (b) {
       b.onclick = function () { gsPick(b.getAttribute('data-gs')); };
     });
@@ -14076,33 +14133,16 @@
     var ch = list[i];
     if (!ch) return;
     gsClose();
+    /* 1.9.211 (ele: "se eu to na busca, clico num filme/serie e decido voltar, entao eu volto
+       pra busca"): guarda o termo para o Voltar devolver a janela de busca. */
+    GS_BACK_Q = (k === 'movie' || k === 'series') ? (GS_LASTQ || '') : '';
     if (k === 'live') {
       try { state.visible = [ch]; state.playList = [ch]; state.playIndex = 0; setPFull(true); playAt(0); return; } catch (eGSP1) {}
     }
     if (k === 'movie') { try { openDetail(ch); return; } catch (eGSP2) {} }
     /* 1.9.205: resultado de serie vindo do catalogo abre a serie como na tela de Series */
     if (k === 'series' && ch && ch.__gsSerie) {
-      var srS = null;
-      try { srS = seriesWithEps(normalize(ch.__gsSerie)); } catch (eGSP6) { srS = null; }
-      if (srS) {
-        state.view = 'grid';
-        state.mode = 'series';
-        state.tab = 'series';
-        state.bCat = 0;
-        state.bSel = 0;
-        state.bSeriesOpen = srS;
-        state.bSeasonSel = null;
-        state.bPin = null;
-        state.bQuery = '';
-        try { stopPreviewVideo(); } catch (eGSP7) {}
-        try { stopTrailer(); } catch (eGSP8) {}
-        try { render(); } catch (eGSP9) {}
-        setTimeout(function () {
-          var fS = document.querySelector('#grid .brow.on') || document.querySelector('#grid .brow');
-          if (fS) { try { fS.focus(); } catch (eGSP10) {} }
-        }, 40);
-        return;
-      }
+      if (gsOpenSerie(ch.__gsSerie)) return;
     }
     try {
       /* 1.9.208 (ele: "depois da busca os itens dentro de filme e serie ficaram limitados,
@@ -14118,6 +14158,69 @@
       render();
       setTimeout(function () { try { focusFirstIn('#grid'); } catch (eGSP3) {} }, 60);
     } catch (eGSP4) {}
+  }
+  /* 1.9.211 (ele: "de 6 series da busca so 1 foi pro local certo; as outras foram pra serie
+     (todas)"): a resolucao da serie agora tem tres degraus - indice de series, item da
+     lista com o mesmo nome (mesma logica da tela) e comparacao solta. Antes, se o nome do
+     indice nao casasse exatamente, caia na tela de todas as series. */
+  function gsSerieOpen(sr) {
+    if (!sr) return false;
+    state.view = 'grid';
+    state.mode = 'series';
+    state.tab = 'series';
+    state.bCat = 0;
+    state.bSel = 0;
+    state.bSeriesOpen = sr;
+    state.bSeasonSel = null;
+    state.bPin = null;
+    state.bQuery = '';
+    try { stopPreviewVideo(); } catch (eGSO1) {}
+    try { stopTrailer(); } catch (eGSO2) {}
+    try { render(); } catch (eGSO3) {}
+    setTimeout(function () {
+      var f = document.querySelector('#grid .brow.on') || document.querySelector('#grid .brow');
+      if (f) { try { f.focus(); } catch (eGSO4) {} }
+    }, 40);
+    return true;
+  }
+  function gsOpenSerie(title) {
+    var want = normalize(title || '');
+    if (!want) return false;
+    try { var sr0 = seriesWithEps(want); if (sr0 && gsSerieOpen(sr0)) return true; } catch (eGSO5) {}
+    var src = state.channels || [];
+    var i, c, m;
+    for (i = 0; i < src.length; i++) {
+      c = src[i];
+      m = null;
+      try { m = chMark(c); } catch (eGSO6) { m = null; }
+      if (!m || !m.title) continue;
+      if (normalize(m.title) === want || normalize(cleanDressing(m.title)) === want) {
+        try { if (openSeriesFor(c)) return true; } catch (eGSO7) {}
+      }
+    }
+    var loose = cleanTitleLoose(want);
+    if (loose) {
+      for (i = 0; i < src.length; i++) {
+        c = src[i];
+        m = null;
+        try { m = chMark(c); } catch (eGSO8) { m = null; }
+        if (!m || !m.title) continue;
+        if (cleanTitleLoose(normalize(m.title)) === loose) {
+          try { if (openSeriesFor(c)) return true; } catch (eGSO9) {}
+        }
+      }
+    }
+    return false;
+  }
+  function gsReopen(q) {
+    try {
+      gsOpen();
+      var i = $('gsIn');
+      if (i) { i.value = String(q || ''); i.hidden = false; }
+      var v = $('gsVal');
+      if (v) v.textContent = String(q || 'sem nome');
+      gsRun();
+    } catch (eGRP) {}
   }
   function gateUpdHTML() {
     if (!GATE_UPD) return '';
