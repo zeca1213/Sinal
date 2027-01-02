@@ -1389,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.200';
+  window.SINAL_VER = '1.9.203';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -13860,6 +13860,24 @@
     }
     return achou;
   }
+  /* 1.9.201 (ele: "a busca de serie veio vazia num titulo que eu sei que tem, TV e Filme
+     acharam"): em muita lista o nome do item e SO o marcador do episodio ("S01E01") e o
+     nome da serie vive no tvg-name. A 1.9.186 passou a olhar so o texto antes do marcador,
+     entao esse tipo de serie sumia da busca. Agora o nome da serie vem do tvg-name quando
+     ele e o nome de verdade, e e esse nome que vale para achar e para mostrar. */
+  function gsSeriesLabel(ch, sm) {
+    try {
+      var nm = String((ch && ch.name) || '').trim();
+      var tn = String((ch && ch.tvgName) || '').trim();
+      var st = (sm && sm.title) ? String(sm.title).trim() : '';
+      /* nome do item e so o marcador ("S01E01", "T01E01")? entao a serie esta no tvg-name */
+      var nmCurto = !nm || normalize(nm).length < 3 || /^[ST]?\s*\d{1,2}\s*[xX]?\s*\d{0,3}$/i.test(nm);
+      if (!nmCurto && st && st.length >= 2) return st;
+      if (tn && tn.length >= 2 && !parseEpisode(tn)) return tn;
+      if (st) return st;
+      return nm;
+    } catch (eGL) { return ''; }
+  }
   function gsRun() {
     var el = $('gsIn');
     var raw = String((el && el.value) || '').trim();
@@ -13881,11 +13899,25 @@
       var sm = null;
       try { sm = seriesMark(ch.name, ch.tvgName, ch.groupLabel); } catch (eGS3) { sm = null; }
       var hit;
-      if (sm && sm.title) hit = gsWordsHit(normalize(sm.title), q);
-      else hit = gsWordsHit(normalize(ch.name || ''), q) || gsWordsHit(normalize(ch.tvgName || ''), q);
+      if (sm) {
+        /* 1.9.203 (ele: "pesquisei elite e vieram varios episodios em vez de uma capa"):
+           o nome do cartao de serie vem sempre do NOME DA SERIE (nao do episodio), e o
+           resultado e agrupado por esse nome - um cartao por serie. */
+        var cands = [gsSeriesLabel(ch, sm), String(sm.title || ''), String(ch.tvgName || '')];
+        var pickL = '';
+        for (var ci = 0; ci < cands.length; ci++) {
+          var cc = String(cands[ci] || '').trim();
+          if (!cc) continue;
+          if (gsWordsHit(normalize(cc), q)) { pickL = cc; break; }
+        }
+        hit = !!pickL;
+        if (hit) ch._gsLbl = pickL;
+      } else {
+        hit = gsWordsHit(normalize(ch.name || ''), q) || gsWordsHit(normalize(ch.tvgName || ''), q);
+      }
       if (!hit) continue;
       var k = gsKindOf(ch);
-      var label = String(ch.title || ch.name || '');
+      var label = (k === 'series' && ch._gsLbl) ? ch._gsLbl : String(ch.title || ch.name || '');
       var dk = k + '|' + normalize(label);
       if (seen[dk]) continue;
       seen[dk] = 1;
@@ -13912,7 +13944,7 @@
           '<span class="gsimg">' + (cv
             ? '<img src="' + esc(cv) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!(window.__cvr&&window.__cvr(this))){this.style.display=\'none\'}">'
             : '<span class="bph">' + esc(String(ch.title || ch.name || '?').slice(0, 1)) + '</span>') + '</span>' +
-          '<span class="gsname">' + esc(String(ch.title || ch.name || '?').slice(0, 42)) + '</span></button>';
+          '<span class="gsname">' + esc(String(ch._gsLbl || ch.title || ch.name || '?').slice(0, 42)) + '</span></button>';
       }
       h += '</div></div>';
     }

@@ -1,8 +1,8 @@
 {
- "version": "1.9.200",
- "versionCode": 207,
+ "version": "1.9.203",
+ "versionCode": 210,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Capas das séries: voltaram a carregar e bem mais rápido (a busca do título agora ignora o lixo de temporada, uma consulta por série em vez de três, e a imagem tem um segundo caminho pelo servidor se o provedor barrar). Filmes e Séries podem ser ordenados pela nota do TMDB - botão \"Nota TMDB\" na linha de categorias, já ligado; quem não tem nota no TMDB vai para o fim, e a lista de notas é atualizada uma vez por dia em segundo plano. Canal de TV abre com um OK. Dupla senha depois de atualizar: corrigida. Perfil: o botão do perfil foi para o fim da barra. Busca: só pelo título da série, por partes do nome em qualquer ordem e sem acento; Voltar fecha a busca e cai na tela inicial; o campo limpa ao sair; as 5 últimas buscas ficam guardadas logo abaixo da caixa. \"Esqueci a senha\" no perfil que não é Adm mostra só o aviso para falar com o administrador. \"Adicionar pelo QR Code\" em Listas. O aviso de atualização não fica mais atrás da senha. O aviso de carregando agora é uma passada só. O instalador baixado é apagado do cache depois que a versão nova está rodando.",
+ "notes": "Busca corrigida: o resultado de série voltou a achar o título quando o nome da série vem no tvg-name da lista (era o caso da série que não aparecia na busca) e agora aparece UM cartão por série, em vez de vários episódios soltos. Mantido tudo do pacote anterior: capas das séries rápidas, ordem pela nota do TMDB (botão Nota TMDB), busca por partes em qualquer ordem e sem acento, Voltar cai na home, 5 últimas buscas guardadas, perfil no fim da barra e o instalador da atualização apagado depois de instalar.",
  "size": "413 KB"
 }
