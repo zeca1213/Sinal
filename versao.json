@@ -1,8 +1,8 @@
 {
- "version": "1.9.213",
- "versionCode": 220,
+ "version": "1.9.218",
+ "versionCode": 225,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Desempenho: a abertura ficou mais leve - a gravação da cópia da lista saiu da frente da abertura (agora roda 6 s depois, em blocos pequenos), o cache de capas passou a ser gravado em lote e o mapa de notas do TMDB só é lido quando faz falta. Busca: clicar num resultado e apertar Voltar devolve a janela de busca com o mesmo termo; o clique numa série abre a série certa (antes podia cair na lista de todas); as capas da busca entram de 6 em 6, sem engasgar; e ao lado dos 5 últimos nomes tem um botão \"✕ limpar\" para apagar o histórico. Continua tudo do pacote: capas das séries rápidas, ordem pela nota do TMDB (botão Nota TMDB), busca por partes em qualquer ordem e sem acento, até 40 resultados por linha, filtro encerrado ao sair da busca, últimas buscas por perfil e instalador apagado depois de instalar.",
+ "notes": "Busca mais fluida: saiu a preparação pesada que rodava sozinha meio segundo depois dos resultados (era ela que engasgava a digitação) e os contadores de categoria deixaram de ser recalculados a cada redesenho. Clicar numa série dos resultados abre a série certa - se voltar a cair na lista de todas, a linha \"busca:serie\" no quadro de Tempos mostra o motivo. Abertura mais leve: a classificação completa e o índice de séries passam a ser montados 2 s depois da tela aparecer, na hora em que você toca numa aba. O \"zerar senha\" virou \"resetar senha do perfil\". Continua tudo do pacote: capas das séries rápidas, ordem pela nota do TMDB (botão Nota TMDB), busca por partes em qualquer ordem e sem acento, até 40 resultados por linha, filtro encerrado ao sair da busca, últimas buscas por perfil e instalador apagado depois de instalar.",
  "size": "413 KB"
 }

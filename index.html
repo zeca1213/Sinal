@@ -1389,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.213';
+  window.SINAL_VER = '1.9.218';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -2896,8 +2896,21 @@
       try { if (state.bootBusy && !state.loading) { state.bootBusy = false; syncLoadSig(); } } catch (eLS3c) {}
     }, 40000);
     var tI0 = Date.now();
-    buildIndexes();
-    try { diag('boot:indices', (Date.now() - tI0) + ' ms'); } catch (eBI0) {}
+    /* 1.9.214 (desempenho, aprovado por ele): a classificacao completa dos 41 mil itens
+       nao precisa estar pronta para a home aparecer - ela so precisa de contagem por tipo
+       (feita em kindCount, leve). A classificacao vai para logo depois do primeiro desenho
+       ou para quando ele abrir uma aba, o que vier primeiro. */
+    state.idxPend = 1;
+    setTimeout(function () {
+      if (!state.idxPend) return;
+      state.idxPend = 0;
+      var tL = Date.now();
+      try { buildIndexes(); } catch (eBIx) {}
+      try { diag('boot:indices-tarde', (Date.now() - tL) + ' ms'); } catch (eBIy) {}
+      try { bumpData(); } catch (eBId) {}
+      try { if (state.view === 'home') renderTVHome(); } catch (eBIh) {}
+    }, 2000);
+    try { diag('boot:indices', (Date.now() - tI0) + ' ms (adiado)'); } catch (eBI0) {}
     var tB0 = Date.now();
     bumpData();
     try { diag('boot:dados', (Date.now() - tB0) + ' ms'); } catch (eBB0) {}
@@ -3226,14 +3239,33 @@
     return out;
   }
 
+  var KC_CACHE = { rev: -1, live: 0, movie: 0, series: 0, blocked: -1 };
   function kindCount(k) {
-    var n = 0;
-    for (var i = 0; i < state.channels.length; i++) if (state.channels[i].kind === k && !adultHidden(state.channels[i])) n++;
-    return n;
+    /* 1.9.214 (desempenho): essa contagem percorria a lista inteira (41 mil itens) a cada
+       chamada, e a home chama tres vezes por desenho. Agora conta uma vez por versao dos
+       dados. */
+    var rev = (state.dataRev || 0);
+    if (KC_CACHE.rev !== rev) {
+      var c = { live: 0, movie: 0, series: 0 };
+      var chs = state.channels || [];
+      for (var i = 0; i < chs.length; i++) {
+        var ch = chs[i];
+        try { if (adultHidden(ch)) continue; } catch (eKC) {}
+        if (ch.kind === 'live') c.live++; else if (ch.kind === 'movie') c.movie++; else if (ch.kind === 'series') c.series++;
+      }
+      KC_CACHE = { rev: rev, live: c.live, movie: c.movie, series: c.series, blocked: -1 };
+    }
+    return KC_CACHE[k] || 0;
   }
 
   function blockedCount() {
-    return state.channels.filter(function (ch) { return isBlockedByPage(ch.url); }).length;
+    var rev = (state.dataRev || 0);
+    if (KC_CACHE.rev !== rev) kindCount('live');
+    if (KC_CACHE.blocked >= 0) return KC_CACHE.blocked;
+    var n = 0, chs2 = state.channels || [];
+    for (var j = 0; j < chs2.length; j++) { try { if (isBlockedByPage(chs2[j].url)) n++; } catch (eBC) {} }
+    KC_CACHE.blocked = n;
+    return n;
   }
 
   function detectTV() {
@@ -10044,6 +10076,7 @@
     });
     $('tiles').addEventListener('click', function (e) {
       var t = e.target.closest ? e.target.closest('.tile') : null;
+      if (t) { try { if (state.idxPend) { state.idxPend = 0; buildIndexes(); bumpData(); } } catch (eIT) {} }
       if (t) openTab(t.getAttribute('data-tab'));
     });
     /* 1.9.45 (item 19): o boneco da barra abre "Quem esta assistindo?";
@@ -12211,7 +12244,7 @@
           '<button data-sec="1">pergunta</button>'
           : (pr.kids ? '' :
             '<button data-pin="' + esc(pr.id) + '">' + (pr.pin ? 'nova senha' : 'definir senha') + '</button>' +
-            (pr.pin ? '<button data-nopin="' + esc(pr.id) + '">zerar senha</button>' : ''))) +
+            (pr.pin ? '<button data-nopin="' + esc(pr.id) + '">resetar senha do perfil</button>' : ''))) +
         (state.profiles.length > 1 && !pr.adm ? '<button data-delp="' + esc(pr.id) + '">apagar</button>' : '') +
         '</div>';
     }).join('') + '</div>';
@@ -13994,7 +14027,7 @@
         var dkS = 'series|' + normalize(sT);
         if (seen[dkS]) continue;
         seen[dkS] = 1;
-        out.series.push({ __gsSerie: String(sIt.title || sT), title: sT, name: sT, _gsLbl: sT, logo: (sIt && sIt.logo) || '' });
+        out.series.push({ __gsSerie: String(sIt.title || sT), __gsSr: sIt, title: sT, name: sT, _gsLbl: sT, logo: (sIt && sIt.logo) || '' });
       }
     }
     for (var i = 0; i < src.length; i++) {
@@ -14115,13 +14148,9 @@
       setTimeout(solta, 9000);
     }
     for (var qA = 0; qA < 6 && qA < alvosA.length; qA++) artProx();
-    /* deixa o mapa de series pronto em segundo plano, para o clique nao esperar */
-    setTimeout(function () {
-      try {
-        var s0 = out.series && out.series[0];
-        if (s0 && s0.__gsSerie) seriesWithEps(normalize(s0.__gsSerie));
-      } catch (eGSW) {}
-    }, 500);
+    /* 1.9.216 (ele: "a busca tava mais fluida, engasgou agora"): saiu o aquecimento do
+       indice de series que rodava aqui - era ele que travava a janela logo depois dos
+       resultados. O clique agora usa o proprio item do indice (que ja tem os episodios). */
     Array.prototype.forEach.call(box.querySelectorAll('[data-gs]'), function (b) {
       b.onclick = function () { gsPick(b.getAttribute('data-gs')); };
     });
@@ -14142,7 +14171,7 @@
     if (k === 'movie') { try { openDetail(ch); return; } catch (eGSP2) {} }
     /* 1.9.205: resultado de serie vindo do catalogo abre a serie como na tela de Series */
     if (k === 'series' && ch && ch.__gsSerie) {
-      if (gsOpenSerie(ch.__gsSerie)) return;
+      if (gsOpenSerie(ch.__gsSerie, ch.__gsSr)) return;
     }
     try {
       /* 1.9.208 (ele: "depois da busca os itens dentro de filme e serie ficaram limitados,
@@ -14151,6 +14180,14 @@
          abre a serie de verdade, sem filtro nenhum. */
       if (typeof openSeriesFor === 'function' && openSeriesFor(ch)) return;
     } catch (eGSPF) {}
+    /* 1.9.217 (ele na 1.9.213: "serie ainda vai pra tudo de serie"): ultimo degrau antes de
+       cair na lista inteira - tenta abrir pelo nome que o cartao mostrou. E deixa registro
+       no Tempos para eu saber qual titulo nao abriu. */
+    try {
+      var lblF = String(ch._gsLbl || ch.title || ch.name || '');
+      if (lblF && gsOpenSerie(lblF)) return;
+      diag('busca:serie', 'nao abriu: ' + lblF.slice(0, 40));
+    } catch (eGSPF2) {}
     try {
       state.mode = k;
       state.bQuery = '';
@@ -14165,6 +14202,10 @@
      indice nao casasse exatamente, caia na tela de todas as series. */
   function gsSerieOpen(sr) {
     if (!sr) return false;
+    /* 1.9.218 (ele: "serie ainda vai pra tudo de serie"): o app tem um indicador de "serie
+       aberta pela home" (state.seriesHome). Sem zerar, a tela desenhava a lista de series em
+       vez da serie aberta. E o caminho do proprio app (openSeriesFor) e tentado antes. */
+    try { state.seriesHome = false; } catch (eGSH) {}
     state.view = 'grid';
     state.mode = 'series';
     state.tab = 'series';
@@ -14183,9 +14224,25 @@
     }, 40);
     return true;
   }
-  function gsOpenSerie(title) {
+  function gsOpenSerie(title, srPronto) {
     var want = normalize(title || '');
     if (!want) return false;
+    /* 1o: o proprio item do indice (tem os episodios - caminho instantaneo) */
+    if (srPronto && srPronto.episodes && srPronto.episodes.length) {
+      try {
+        var chRep = srPronto.episodes[0] && srPronto.episodes[0].ch;
+        if (chRep && typeof openSeriesFor === 'function' && openSeriesFor(chRep)) return true;
+      } catch (eGSO0a) {}
+      try { if (gsSerieOpen(srPronto)) return true; } catch (eGSO0) {}
+    }
+    try {
+      var si = state.seriesIndex || [];
+      for (var i0 = 0; i0 < si.length; i0++) {
+        var e0 = si[i0];
+        if (!e0 || !e0.episodes || !e0.episodes.length) continue;
+        if (normalize(e0.title) === want) { if (gsSerieOpen(e0)) return true; }
+      }
+    } catch (eGSOA) {}
     try { var sr0 = seriesWithEps(want); if (sr0 && gsSerieOpen(sr0)) return true; } catch (eGSO5) {}
     var src = state.channels || [];
     var i, c, m;
