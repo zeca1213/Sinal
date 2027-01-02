@@ -1,8 +1,8 @@
 {
- "version": "1.9.223",
- "versionCode": 230,
+ "version": "1.9.224",
+ "versionCode": 231,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Serie na busca: clicar num resultado abre a serie certa mesmo quando voce busca logo depois de abrir o app (era ali que o cartao saia incompleto e o clique demorava e caia na lista de todas). O app agora monta o cartao com a serie mesmo enquanto o indice ainda esta sendo preparado. Diagnostico: nova linha mostrando de onde veio o cartao clicado. Continua tudo do pacote: foco do Diagnostico quadro a quadro, troca de perfil mais rapida, lista nova so abre quando voce manda, capas entrando na hora e busca fluida.",
+ "notes": "Serie na busca: agora abre a serie certa mesmo quando voce clica com o app ainda abrindo (era o caso que caia na lista de todas e demorava ~30 s). O app monta a serie pelos episodios vizinhos, sem depender do indice - entao tambem acabou a espera. Diagnostico: quando esse caminho resolve, o Tempos mostra \"busca:serie ok pool\". Continua tudo do pacote: capas entrando na hora, busca fluida, foco do Diagnostico quadro a quadro, troca de perfil mais rapida e lista nova so abrindo quando voce manda.",
  "size": "413 KB"
 }

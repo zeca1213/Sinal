@@ -1389,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.223';
+  window.SINAL_VER = '1.9.224';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -14392,6 +14392,52 @@
      (todas)"): a resolucao da serie agora tem tres degraus - indice de series, item da
      lista com o mesmo nome (mesma logica da tela) e comparacao solta. Antes, se o nome do
      indice nao casasse exatamente, caia na tela de todas as series. */
+  /* 1.9.224: monta a serie a partir dos itens irmaos (mesmo tvg-name, ou mesmo prefixo antes
+     do marcador). Custo: uma passada com comparacao de texto; sem regex por item. */
+  function serieDoMesmoTvg(titulo) {
+    var want = normalize(titulo || '');
+    if (!want) return null;
+    var src = state.channels || [];
+    var alvo = null, i, c, tn = '', pre = '';
+    for (i = 0; i < src.length; i++) {
+      c = src[i];
+      if (!c || c.kind !== 'series') continue;
+      var lbl = String(c._gsLbl || c.famTitle || c.tvgName || c.name || '');
+      if (normalize(lbl) === want) { alvo = c; break; }
+    }
+    if (!alvo) return null;
+    tn = String(alvo.tvgName || '').trim();
+    try {
+      var nmR = String(alvo.name || '');
+      var mR = matchMark(nmR);
+      pre = normalize(tidyTitle(mR && mR.index > 0 ? nmR.slice(0, mR.index) : ''));
+    } catch (ePT0) { pre = ''; }
+    var pool = [];
+    for (i = 0; i < src.length; i++) {
+      c = src[i];
+      if (!c || c.kind !== 'series') continue;
+      var mesmo = false;
+      if (tn) mesmo = (String(c.tvgName || '').trim() === tn);
+      if (!mesmo && pre) {
+        try {
+          var nm2 = String(c.name || '');
+          var m2 = matchMark(nm2);
+          mesmo = !!(m2 && m2.index > 0 && normalize(tidyTitle(nm2.slice(0, m2.index))) === pre);
+        } catch (ePT1) { mesmo = false; }
+      }
+      if (mesmo) pool.push(c);
+    }
+    if (!pool.length) return null;
+    try {
+      var arr = buildSeries(pool);
+      if (arr && arr.length) {
+        var best = arr[0];
+        for (var j = 0; j < arr.length; j++) { if (normalize(arr[j].title) === want) { best = arr[j]; break; } }
+        if (best && best.episodes && best.episodes.length) return best;
+      }
+    } catch (ePT2) {}
+    return null;
+  }
   function gsSerieOpen(sr) {
     if (!sr) return false;
     /* 1.9.218 (ele: "serie ainda vai pra tudo de serie"): o app tem um indicador de "serie
@@ -14427,6 +14473,17 @@
       } catch (eGSO0a) {}
       try { if (gsSerieOpen(srPronto)) return true; } catch (eGSO0) {}
     }
+    /* 1.9.224 (ele: busca feita durante a abertura, indice ainda vazio -> clique cai em
+       "todas" depois de 30 s): antes de qualquer varredura dos 41 mil itens, monta a serie
+       so com os IRMAOS do mesmo tvg-name do item clicado. E comparacao de texto simples
+       (sem as expressoes por item), entao sai rapido mesmo sem indice. */
+    try {
+      var poolSr = serieDoMesmoTvg(title);
+      if (poolSr) {
+        try { diag('busca:serie', 'ok pool: ' + String(title || '').slice(0, 30)); } catch (ePS0) {}
+        if (gsSerieOpen(poolSr)) return true;
+      }
+    } catch (ePS1) {}
     try {
       var si = state.seriesIndex || [];
       for (var i0 = 0; i0 < si.length; i0++) {
