@@ -1,8 +1,8 @@
 {
- "version": "1.9.169",
- "versionCode": 178,
+ "version": "1.9.171",
+ "versionCode": 180,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Criar perfil no controle: o campo do nome ganhou o botao \"digitar o nome\", que abre a caixa de texto e o teclado. O nome digitado nao se perde mais ao escolher o bonequinho.",
+ "notes": "Perfil criado com o bonequinho Crianca agora entra como perfil infantil de verdade (era por isso que o filtro do Kids nao rodava nos perfis novos). A classificacao dos titulos ja aprendida no aparelho nao se perde mais ao trocar de conta. E a senha do Adm nao e mais pedida duas vezes seguidas.",
  "size": "409 KB"
 }

@@ -1339,7 +1339,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.169';
+  window.SINAL_VER = '1.9.171';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -6829,6 +6829,7 @@
   /* 1.9.45 (item 23): a senha do Adm e a senha do aparelho (PIN_KEY). A
      pergunta de seguranca e o unico caminho de volta se ele esquecer. */
   var K_SEC = 'sinal.sec.v1';
+  var PIN_JUST = 0;   /* 1.9.171: quando uma senha de perfil foi criada (evita pedir 2x) */
   var SEC_Q = ['Nome do seu primeiro animal de estima\u00e7\u00e3o', 'Nome da sua m\u00e3e',
     'Cidade onde voc\u00ea nasceu', 'Time do seu cora\u00e7\u00e3o'];
   function secRead() { return read(K_SEC, null); }
@@ -6904,6 +6905,9 @@
   }
   function openPinSet(pr, cb) {
     if (!pr) return;
+    /* 1.9.171: senha de perfil criada agora nao volta a ser pedida no mesmo instante
+       (antes a janela reabria em seguida). Trocar a senha depois continua normal. */
+    if (pr.pin && PIN_JUST && (Date.now() - PIN_JUST) < 8000) { if (cb) cb(true); return; }
     PINSET = function (v) {
       pr.pin = pinHash2(v); pr.updatedAt = Date.now(); saveProfiles();
     };
@@ -6929,6 +6933,10 @@
   }
   var PIN_OPENER = null;
   function openPin(mode, cb) {
+    /* 1.9.171 (ele: "pediu criar a senha do Adm, depois a pergunta de seguranca e
+       depois pediu criar a senha do Adm de novo"): se a janela da senha ja esta
+       aberta para criar, nao reabre nem zera o que a pessoa digitou. */
+    try { if (mode === 'create' && $('pin') && !$('pin').hidden && PINMODE === 'create') return; } catch (ePD0) {}
     PINMODE = mode; PINBUF = ''; PINFIRST = ''; PINCb = cb || null;
     /* 1.9.42 (item 8): volta o foco para quem abriu a senha quando ela fecha */
     try { PIN_OPENER = document.activeElement; } catch (ePO) { PIN_OPENER = null; }
@@ -6955,6 +6963,9 @@
     if (op && op.offsetParent !== null) { try { op.focus(); } catch (ePC) {} }
   }
   function pinDone() {
+    /* 1.9.171: o OK e o timer automatico dos 4 digitos podiam chamar isto duas vezes;
+       a segunda chamada caia no caminho da senha do aparelho e pedia tudo de novo. */
+    try { if (!$('pin') || $('pin').hidden) return; } catch (ePD1) { return; }
     var v = PINBUF;
     var pinOk = function (x) { return PINCHECK ? !!PINCHECK(x) : pinCheck(x); };
     if (PINMODE === 'create') {
@@ -6971,6 +6982,7 @@
         return;
       }
       var wasProfPin = !!PINSET;
+      if (wasProfPin) PIN_JUST = Date.now();
       if (PINSET) { try { PINSET(v); } catch (ePS) {} } else pinSave(v);
       var cb = PINCb;
       closePin();
@@ -11616,7 +11628,10 @@
     if (!name) return;
     if (state.profiles.length >= 6) { toast('Máximo de 6 perfis'); return; }
     var id = 'p' + Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6);
-    state.profiles.push({ id: id, name: name, av: av || 'kid', pin: '', adm: false, updatedAt: Date.now() });
+    /* 1.9.170 (ele: "o kids voltou a mostrar Animal Kingdom, Mentes Criminosas..."):
+       o perfil criado com o bonequinho Crianca nao recebia kids:true, entao o app o
+       tratava como perfil adulto e o filtro do infantil nunca rodava nele. */
+    state.profiles.push({ id: id, name: name, av: av || 'kid', pin: '', adm: false, kids: (av === 'kid'), updatedAt: Date.now() });
     saveProfiles();
     setProfile(id);
     renderProfiles();
@@ -13386,6 +13401,7 @@
         var k = localStorage.key(i);
         if (!k || k.indexOf('sinal.') !== 0) continue;
         if (k === 'sinal.srv.v1' || k === 'sinal.wipe.pending' || k === 'sinal.lastacct.v1') continue;
+        if (k === 'sinal.kidscert.v2' || k === 'sinal.kidscert.v1') continue;  /* 1.9.170: classificacao dos titulos, nao e dado da conta */
         fora.push(k);
       }
     } catch (e1) {}
@@ -13396,7 +13412,7 @@
   }
 
   function wipeLocalData() {
-    var keep = { 'sinal.srv.v1': 1, 'sinal.lastacct.v1': 1 };
+    var keep = { 'sinal.srv.v1': 1, 'sinal.lastacct.v1': 1, 'sinal.kidscert.v2': 1, 'sinal.kidscert.v1': 1 };
     var fora = [];
     try {
       for (var i = 0; i < localStorage.length; i++) {
