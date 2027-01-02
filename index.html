@@ -1389,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.221';
+  window.SINAL_VER = '1.9.222';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -4035,7 +4035,38 @@
     /* 1.9.139 (reclamo dele: "o botao Testar legenda so funciona no mouse"): o botao fica
        dentro da caixa Tempos, e a conta de distancia elegia sempre o "Ver registro", logo
        abaixo dela. Descendo da caixa, o foco vai direto para o teste. */
-    if (cur.classList && cur.classList.contains('dgbox') && dir[1] > 0) {
+    /* 1.9.222: no Diagnostico a seta anda QUADRO A QUADRO, na ordem em que estao na tela
+       (Tempos -> Testar legenda -> Lista -> Episodios -> Grupos -> Maiores series ->
+       Formato -> botoes). A conta de distancia pulava quadros e, antes, voltava pro botao
+       de cima - era o "preso entre testar legenda e o quadrado de baixo". */
+    if (state.tv && state.view === 'diag' && dir[1] !== 0) {
+      try {
+        var seqD = Array.prototype.slice.call(document.querySelectorAll('#grid .dgbox, #grid [data-substest], #grid .lvacts .btn'));
+        seqD = seqD.filter(function (e) { var rE = e.getBoundingClientRect(); return rE.width > 4 && rE.height > 4 && e.offsetParent !== null; });
+        /* a ordem do HTML nao e a ordem na tela (sao duas colunas): ordena por linha e,
+           dentro da linha, da esquerda para a direita */
+        seqD.sort(function (a, b) {
+          var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+          if (Math.abs(ra.top - rb.top) > 6) return ra.top - rb.top;
+          return ra.left - rb.left;
+        });
+        var iD = seqD.indexOf(cur);
+        if (iD >= 0) {
+          var nxD = seqD[iD + (dir[1] > 0 ? 1 : -1)];
+          if (nxD) {
+            try { nxD.focus(); if (nxD.scrollIntoView) nxD.scrollIntoView({ block: 'nearest' }); } catch (eD0) {}
+            try { diag('ui:foco', (dir[1] > 0 ? 'abaixo: ' : 'acima: ') + focusLabel(nxD)); } catch (eD1) {}
+            return true;
+          }
+          return true;
+        }
+      } catch (eD2) {}
+    }
+    /* 1.9.222 (ele: "a selecao ta presa entre testar legenda e o quadrado de baixo"):
+       esta regra vale SO para a caixa Tempos, que e a que tem o botao dentro. Antes valia
+       para qualquer quadro do Diagnostico, entao descer de EPISODIOS jogava o foco de volta
+       no botao la em cima e ficava indo e voltando. */
+    if (cur.classList && cur.classList.contains('dgbox') && dir[1] > 0 && cur.querySelector && cur.querySelector('[data-substest]')) {
       var sbT = document.querySelector('#grid [data-substest]');
       if (sbT && sbT.offsetParent !== null) { try { sbT.focus(); return true; } catch (eSB) {} }
     }
@@ -10122,7 +10153,14 @@
     state.playlists.push({ id: pl.id, name: pl.name, url: pl.url || '', builtin: !!pl.builtin });
     saveMeta();
     closeModal();
-    openPlaylist(state.playlists.length - 1);
+    /* 1.9.222 (regra dele): com varias listas instaladas, NENHUMA abre sozinha. A lista nova
+       fica guardada e so e lida quando ele tocar em "usar" ou "definir padrao". So abre na
+       hora quando ainda nao existe nenhuma lista em uso (senao o app ficaria sem tela). */
+    var _temLista = !!(state.channels && state.channels.length) || !!state.loaded;
+    if (!_temLista) { openPlaylist(state.playlists.length - 1); return Promise.resolve(); }
+    diag('lista:guardada', 'nova lista salva, sem abrir');
+    try { toast('Lista salva. Toque em "usar" ou "definir padrão" para abrir.'); } catch (eLG0) {}
+    try { if (state.view === 'lists') render(); } catch (eLG1) {}
     return Promise.resolve();
   }
 
@@ -12164,6 +12202,17 @@
     function tpMark(nome) { try { var a = Date.now(); diag(nome, (a - TPs) + ' ms'); TPs = a; } catch (eTP) {} }
     var pr = profObj(id);
     if (!pr) return;
+    /* 1.9.222 (ele: "trocar de perfil demora"): a remontagem dos indices so e necessaria
+       quando o FILTRO muda (entrar ou sair do infantil) ou quando muda a lista. Trocar entre
+       dois perfis adultos com a mesma lista reaproveita o indice que ja esta montado. */
+    var _prevId = state.profile;
+    var _prAnt = profObj(_prevId);
+    var _kidsAntes = !!(_prAnt && _prAnt.kids);
+    var _kidsAgora = !!pr.kids;
+    var _listaAntes = String((_prAnt && _prAnt.plId) || '');
+    var _listaAgora = String(pr.plId || '');
+    var _precisaIdx = (_kidsAntes !== _kidsAgora) || (_listaAntes !== _listaAgora) ||
+      !(state.seriesIndex && state.seriesIndex.length);
     state.profile = id;
     saveProfiles();
     loadProfileData();
@@ -12206,8 +12255,8 @@
            no Kids pela tela de perfis deixava os indices do perfil anterior (tudo
            aparecia). */
         var tKP = Date.now();
-        try { buildIndexes(); } catch (eBI) {}
-        try { diag('kids:filtro', (Date.now() - tKP) + ' ms'); } catch (eKF1) {}
+        if (_precisaIdx) { try { buildIndexes(); } catch (eBI) {} }
+        try { diag('kids:filtro', (Date.now() - tKP) + ' ms' + (_precisaIdx ? '' : ' (pulado: filtro e lista iguais)')); } catch (eKF1) {}
         tpMark('perfil:3-indices');
         try { bumpData(); } catch (eBD0) {}
         tpMark('perfil:4-bump');

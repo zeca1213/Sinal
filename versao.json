@@ -1,8 +1,8 @@
 {
- "version": "1.9.221",
- "versionCode": 228,
+ "version": "1.9.222",
+ "versionCode": 229,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Clique numa serie dos resultados: agora abre a serie certa mesmo quando o titulo do catalogo e o da lista estao escritos de jeitos diferentes (era o caso do \"Harry Quer Casar\" - o cartao vinha sem episodios e o app caia na lista de todas). O clique usa os episodios do proprio cartao e, se nao houver, compara o titulo de forma solta nas series da lista. O quadro Tempos passa a dizer qual caminho funcionou (ok eps / ok lista / sem eps). Tambem: a fila de capas espera 450 ms de silencio depois de rolar ou apertar, pra nao competir com o movimento na tela inicial. Continua tudo do pacote: capas que entram na hora, busca fluida, abertura leve, nota do TMDB e \"resetar senha do perfil\".",
+ "notes": "Diagnostico: a seta agora anda quadro a quadro (Tempos, Listar, Episodios, Grupos, Maiores series, Formato, botoes) - antes ficava presa entre \"Testar legenda\" e o quadro de baixo. Troca de perfil: quando o filtro e a lista nao mudam (perfil adulto para outro adulto), o app reaproveita o indice que ja esta montado em vez de remontar - economiza a espera da troca. Listas: com varias listas instaladas, nenhuma abre sozinha - a lista nova fica salva e so e lida quando voce toca em \"usar\" ou \"definir padrao\". Continua tudo do pacote: clique na serie certa na busca, capas que entram na hora, busca fluida e abertura mais leve.",
  "size": "413 KB"
 }
