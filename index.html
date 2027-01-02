@@ -1389,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.222';
+  window.SINAL_VER = '1.9.223';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -14244,6 +14244,20 @@
       var dk = k + '|' + normalize(label);
       if (seen[dk]) continue;
       seen[dk] = 1;
+      /* 1.9.223 (ele: "serie demora 20 s e cai em todas"): quando a busca vem item por item
+         (perfil infantil, ou catalogo ainda vazio), o cartao saia SEM a serie montada e o
+         clique caia na varredura dos 41 mil. Aqui o cartao recebe a serie do indice pelo
+         nome, entao o clique abre direto como no caminho do catalogo. */
+      if (k === 'series' && !ch.__gsSerie) {
+        try {
+          var lblN = normalize(label), srIt = null;
+          for (var iq = 0; iq < siCat.length; iq++) {
+            var eQ = siCat[iq];
+            if (eQ && normalize(eQ.title) === lblN) { srIt = eQ; break; }
+          }
+          if (srIt) { ch.__gsSerie = String(srIt.title || label); ch.__gsSr = srIt; }
+        } catch (eSA0) {}
+      }
       if (out[k].length < 40) out[k].push(ch);
     }
     gsRender(out, raw);
@@ -14327,6 +14341,7 @@
        milhares, rapido) antes de qualquer varredura dos 41 mil itens. */
     if (k === 'series' && ch && ch.__gsSerie) {
       var lblS = String(ch.__gsSerie || ch._gsLbl || '');
+      try { diag('busca:serie', 'cartao: ' + (ch.__gsSr && ch.__gsSr.episodes && ch.__gsSr.episodes.length ? 'catalogo com eps' : 'catalogo sem eps') + ' · ' + lblS.slice(0, 32)); } catch (eGSd0) {}
       var srS = ch.__gsSr || null;
       try {
         if (srS && srS.episodes && srS.episodes.length) {

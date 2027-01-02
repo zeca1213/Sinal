@@ -1,8 +1,8 @@
 {
- "version": "1.9.222",
- "versionCode": 229,
+ "version": "1.9.223",
+ "versionCode": 230,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Diagnostico: a seta agora anda quadro a quadro (Tempos, Listar, Episodios, Grupos, Maiores series, Formato, botoes) - antes ficava presa entre \"Testar legenda\" e o quadro de baixo. Troca de perfil: quando o filtro e a lista nao mudam (perfil adulto para outro adulto), o app reaproveita o indice que ja esta montado em vez de remontar - economiza a espera da troca. Listas: com varias listas instaladas, nenhuma abre sozinha - a lista nova fica salva e so e lida quando voce toca em \"usar\" ou \"definir padrao\". Continua tudo do pacote: clique na serie certa na busca, capas que entram na hora, busca fluida e abertura mais leve.",
+ "notes": "Serie na busca: clicar num resultado abre a serie certa mesmo quando voce busca logo depois de abrir o app (era ali que o cartao saia incompleto e o clique demorava e caia na lista de todas). O app agora monta o cartao com a serie mesmo enquanto o indice ainda esta sendo preparado. Diagnostico: nova linha mostrando de onde veio o cartao clicado. Continua tudo do pacote: foco do Diagnostico quadro a quadro, troca de perfil mais rapida, lista nova so abre quando voce manda, capas entrando na hora e busca fluida.",
  "size": "413 KB"
 }
