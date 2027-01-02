@@ -32,6 +32,44 @@ async function pbkdf2(pass, salt, iter) {
 }
 
 const mailOK = u => /^[^@\s]{1,64}@[^@\s]{1,}\.[a-z]{2,}$/.test(u);
+
+/* 1.9.164 (pedido dele): cadastro com e-mail temporario/descartavel e recusado na hora.
+   Duas checagens: dominio conhecido e pedaco do dominio (tempmail, 10minutemail...).
+   Tambem recusa TLD que nao entrega e-mail (invalid, test, local, example) - menos no
+   rele de teste local, que usa esses dominios de proposito. */
+const BAD_DOMAINS = new Set(('mailinator.com,mailinator.net,mailinator2.com,notmailinator.com,'
+  + 'yopmail.com,yopmail.fr,yopmail.net,cool.fr,maildrop.cc,mailnesia.com,mailcatch.com,'
+  + 'guerrillamail.com,guerrillamail.net,guerrillamail.org,guerrillamail.biz,guerrillamail.de,'
+  + 'sharklasers.com,grr.la,spam4.me,pokemail.net,10minutemail.com,10minutemail.net,10minutemail.org,'
+  + 'tempmail.com,temp-mail.org,temp-mail.io,tempmailo.com,tempr.email,tempinbox.com,tempail.com,'
+  + 'trashmail.com,trashmail.de,trash-mail.com,throwawaymail.com,throwaway.email,dispostable.com,'
+  + 'getnada.com,nada.email,mohmal.com,fakeinbox.com,fake-mail.net,spamgourmet.com,spambog.com,'
+  + 'mail-temp.com,mailmetrash.com,mailsac.com,mintemail.com,emailondeck.com,inboxbear.com,'
+  + 'burnermail.io,anonbox.net,byom.de,kurzepost.de,einrot.com,flurred.com,nospamfor.us,'
+  + 'spamavert.com,harakirimail.com,linshiyou.com,mail7.io,mailpoof.com,1secmail.com,1secmail.net,'
+  + '1secmail.org,emlhub.com,emltmp.com,zlorp.com,mailslurp.com,mailtemp.net,moakt.com,'
+  + 'dropmail.me,emailfake.com,generator.email,fakemail.net,tempemail.net,temporarymail.com,'
+  + 'mytemp.email,temp-mail.plus,tempmail.plus,mailto.plus,privy-mail.com,'
+  + 'smailpro.com,temp-mail.co,temp-mail.dev,tmpmail.com,tmpbox.email,tmails.ml,'
+  + 'instantemailaddress.com,spamfree24.org,wegwerfemail.de,trashmail.ws,getairmail.com,'
+  + 'mailsac.net,mailforspam.com,spamex.com,mailnull.com,mailzilla.com,safetymail.info').split(','));
+const BAD_WORDS = ['mailinator', 'yopmail', 'guerrillamail', '10minutemail', 'minutemail', 'tempmail',
+  'temp-mail', 'tempemail', 'trashmail', 'trash-mail', 'throwaway', 'disposable', 'fakeinbox',
+  'fakemail', 'maildrop', 'getnada', 'nada.email', 'mohmal', 'sharklasers', 'spamgourmet',
+  'mytemp', 'burnermail', 'mailnesia', 'mailcatch', 'dispostable', 'tempr.email', 'wegwerf',
+  'mailmetrash', 'mailsac', 'inboxbear', 'dropmail', 'emailfake', 'generator.email', 'zlorp',
+  'tmpmail', 'moakt', 'smailpro', 'tempail', 'spambog', 'mail7.io', '1secmail'];
+const BAD_TLDS = ['.invalid', '.test', '.local', '.localhost', '.example'];
+function mailTemporario(u, env) {
+  const dom = String(u || '').toLowerCase().split('@')[1] || '';
+  if (!dom) return true;
+  if (BAD_DOMAINS.has(dom)) return true;
+  for (const w of BAD_WORDS) if (dom.indexOf(w) >= 0) return true;
+  if (!(env && env.ALLOW_TEST_DOMAINS === '1')) {
+    for (const t of BAD_TLDS) if (dom.endsWith(t)) return true;
+  }
+  return false;
+}
 /* 1.9.161: controle de cadastros. O e-mail do admin vem do rele (secret ADMIN_EMAIL),
    nunca do codigo. Aprovacao previa ligada por padrao: quem se cadastra fica pendente. */
 const adminMail = env => String((env && env.ADMIN_EMAIL) || '').toLowerCase().trim();
@@ -142,6 +180,56 @@ async function listUsers(KV, dev) {
 }
 
 /* pagina de administracao: HTML unico, sem nada externo, sem indexacao */
+
+/* 1.9.164 (pedido dele): a TV mostra um QR; quem escaneia cai nesta pagina no celular,
+   digita e-mail e senha, e a TV entra sozinha - sem digitar nada no controle.
+   A senha nao sai daqui: o celular manda so o verificador e a chave da conta ja
+   embrulhada com o codigo da TV. */
+const TV_HTML = [
+'<!doctype html><html lang="pt-BR"><meta charset="utf-8">',
+'<meta name="viewport" content="width=device-width,initial-scale=1">',
+'<title>Sinal - entrar na TV</title>',
+'<style>body{margin:0;background:#0a0c14;color:#e8ecf4;font:16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}',
+'.w{max-width:420px;margin:0 auto;padding:26px 20px}h1{font-size:21px;margin:0 0 6px}',
+'p{color:#9aa6bd;font-size:14px;line-height:1.5}input{width:100%;box-sizing:border-box;margin:6px 0;padding:14px;border-radius:12px;',
+'border:1px solid #2a3346;background:#12161f;color:#e8ecf4;font-size:16px}',
+'button{width:100%;margin-top:10px;padding:15px;border-radius:12px;border:0;background:#4b5bd0;color:#fff;font-size:16px;font-weight:600}',
+'#m{margin-top:12px;font-size:14px;min-height:20px}.ok{color:#5fd08a}.erro{color:#ff8b8b}</style>',
+'<div class="w"><h1>Entrar na TV</h1>',
+'<p>Digite o e-mail e a senha da sua conta do Sinal. A TV entra sozinha, sem digitar nada nela.</p>',
+'<input id="e" type="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="voce@email.com">',
+'<input id="p" type="password" placeholder="sua senha">',
+'<button id="go">Entrar na TV</button><p id="m"></p></div>',
+'<script>',
+'function el(i){return document.getElementById(i)}function msg(t,c){var m=el("m");m.textContent=t;m.className=c||""}',
+'function b64(u8){var s="";for(var i=0;i<u8.length;i++)s+=String.fromCharCode(u8[i]);return btoa(s)}',
+'function fb(s){var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}',
+'function pb(pass,salt){var e=new TextEncoder();return crypto.subtle.importKey("raw",e.encode(pass),"PBKDF2",false,["deriveBits"]).then(function(k){',
+' return crypto.subtle.deriveBits({name:"PBKDF2",salt:e.encode(salt),iterations:200000,hash:"SHA-256"},k,256)}).then(function(b){return b64(new Uint8Array(b))})}',
+'function enc(obj,kb){var e=new TextEncoder();return crypto.subtle.importKey("raw",fb(kb),"AES-GCM",false,["encrypt"]).then(function(k){',
+' var iv=crypto.getRandomValues(new Uint8Array(12));return crypto.subtle.encrypt({name:"AES-GCM",iv:iv},k,e.encode(JSON.stringify(obj))).then(function(ct){',
+'  var o=new Uint8Array(12+ct.byteLength);o.set(iv,0);o.set(new Uint8Array(ct),12);return b64(o)})})}',
+'var T=new URLSearchParams(location.search).get("t")||"";',
+'if(!T)msg("Abra esta pagina pelo QR que aparece na TV.","erro");',
+'el("go").onclick=function(){var mail=(el("e").value||"").trim().toLowerCase(),pass=el("p").value||"";',
+' if(!/^[^@\\s]{1,64}@[^@\\s]{1,}\\.[a-z]{2,}$/.test(mail)){msg("Digite um e-mail valido.","erro");return}',
+' if(pass.length<6){msg("A senha precisa de 6 ou mais.","erro");return}',
+' if(!window.crypto||!crypto.subtle){msg("Este navegador nao consegue conectar. Abra no Chrome ou Safari.","erro");return}',
+' msg("Conectando...");el("go").disabled=true;',
+' var ver,key,wk;pb(pass,"sinal-auth|"+mail).then(function(v){ver=v;return pb(pass,"sinal-e2e|"+mail)}).then(function(k){key=k;return pb(T,"sinal-pair")})',
+' .then(function(w){wk=w;return enc({key:key},wk)}).then(function(wrapped){',
+'  return fetch("/api/pair/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({pairToken:T,email:mail,auth:ver,wrapped:wrapped})})',
+' }).then(function(r){return r.json().then(function(j){return {s:r.status,j:j}})})',
+' .then(function(o){el("go").disabled=false;',
+'  if(o.s===200){msg("Pronto! A TV ja esta entrando na sua conta. Pode fechar esta pagina.","ok");el("go").textContent="Conectado";return}',
+'  var e=o.j.error||"";msg(e==="nao_encontrado"?"E-mail nao encontrado. Confira ou crie a conta no app.":',
+'   e==="senha_errada"?"Senha errada.":e==="pendente"?"Essa conta ainda aguarda a aprovacao do administrador.":',
+'   e==="codigo_invalido"?"O codigo da TV expirou. Gere outro na TV.":e==="muitas_tentativas"?"Muitas tentativas. Espere alguns minutos.":',
+'   e==="email_temporario"?"Esse e-mail nao vale: use um e-mail de verdade.":"Nao conectou: "+e,"erro")})',
+' .catch(function(){el("go").disabled=false;msg("Nao conectou. Confira a internet e tente de novo.","erro")})}',
+'</script></html>'
+].join('\n');
+
 const ADMIN_HTML = [
 '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">',
 '<meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -264,6 +352,7 @@ export default {
         const u = String(body.email || '').toLowerCase().trim();
         const a = String(body.auth || '');
         if (!mailOK(u)) return json(400, { error: 'email_invalido' });
+        if (mailTemporario(u, env)) return json(400, { error: 'email_temporario' });
         if (!authOK(a)) return json(400, { error: 'senha_curta' });
         /* conta de teste antiga (sem v) e refeita do zero, senao ficaria presa para sempre */
         const ex = await KV.get('user:' + u, 'json');
@@ -349,6 +438,30 @@ export default {
           if (v && v.short === sc && v.exp > Date.now()) return json(200, { pairToken: k.name.slice(5) });
         }
         return json(404, { error: 'codigo_invalido' });
+      }
+      /* 1.9.164: o celular (sem estar logado) manda e-mail, senha verificada e a chave
+         embrulhada para a TV que esta esperando. */
+      if (p === '/api/pair/login' && req.method === 'POST') {
+        const pt = String(body.pairToken || '');
+        const u = String(body.email || '').toLowerCase().trim();
+        const a = String(body.auth || '');
+        if (!pt || !mailOK(u) || !authOK(a)) return json(400, { error: 'dados' });
+        const ip = req.headers.get('cf-connecting-ip') || 'x';
+        if (!rateMem(ip, 20, 'pairlog')) return json(429, { error: 'muitas' });
+        const k = 'pair:' + pt;
+        const pr = await KV.get(k, 'json');
+        if (!pr || pr.exp < Date.now()) return json(404, { error: 'codigo_invalido' });
+        if (await ratePeek(KV, 'lemail:' + u) >= 5) return json(429, { error: 'muitas_tentativas' });
+        const usr = await KV.get('user:' + u, 'json');
+        if (!usr || !usr.v) return json(401, { error: 'nao_encontrado' });
+        if (await pbkdf2(a, usr.salt) !== usr.hash) {
+          await rateHit(KV, 'lemail:' + u, 900);
+          return json(401, { error: 'senha_errada' });
+        }
+        if (stOf(usr) === 'pending') return json(403, { error: 'pendente' });
+        pr.claimed = { wrapped: String(body.wrapped || '').slice(0, 4000), by: u, at: Date.now() };
+        await KV.put(k, JSON.stringify(pr), { expirationTtl: 900 });
+        return json(200, { ok: true });
       }
       if (p === '/api/pair/offer' && req.method === 'POST') {
         if (!auth) return json(401, { error: 'sem_sessao' });
@@ -626,6 +739,14 @@ export default {
           return json(200, { ok: true, user: u, devices: n });
         }
         return json(404, { error: 'rota' });
+      }
+      if (p === '/tv' || p === '/tv/') {
+        return new Response(TV_HTML, { headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-robots-tag': 'noindex, nofollow',
+          'access-control-allow-origin': '*'
+        } });
       }
       if (p === '/admin' || p === '/admin/') {
         return new Response(ADMIN_HTML, { headers: {

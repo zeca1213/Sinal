@@ -915,7 +915,6 @@
     <p>Adicione uma lista M3U para começar. Dá para colar o link da lista, colar o conteúdo ou abrir um arquivo <b>.m3u</b> do aparelho.</p>
     <div class="row">
       <button class="btn primary" id="emptyAdd">Adicionar lista</button>
-      <button class="btn" id="emptyBr">Carregar exemplo do Brasil</button>
     </div>
     <p class="fine" style="margin-top:20px">Só canais abertos e dentro da lei. O player apenas toca as listas que você colocar nele.</p>
   </div>
@@ -1312,8 +1311,9 @@
 (function () {
   'use strict';
 
-  var BR_LIST = 'https://iptv-org.github.io/iptv/countries/br.m3u';
-  window.SINAL_VER = '1.9.163';
+  /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
+  var BR_LIST = '';
+  window.SINAL_VER = '1.9.164';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -10063,20 +10063,6 @@
       render();
     });
     $('emptyAdd').addEventListener('click', openModal);
-    $('emptyBr').addEventListener('click', function () {
-      toast('Carregando a lista de exemplo...');
-      addPlaylist({ id: uid(), name: 'Brasil (exemplo)', url: BR_LIST, builtin: true }).catch(function (e) {
-        toast('Nao carregou: ' + friendlyError(e && e.message));
-      }).then(function () {
-        if (!state.tv) return;
-        state.view = 'grid';
-        render();
-        setTimeout(function () {
-          var c = document.querySelector('#grid .catrow') || document.querySelector('#grid .card');
-          if (c) { try { c.focus(); } catch (e2) {} }
-        }, 60);
-      });
-    });
 
     if ($('bSearchIn')) {
       /* 1.9.57 (bug do usuario): a busca filtrava a CADA letra digitada. Em lista de
@@ -10876,7 +10862,11 @@
           setTimeout(function () { var f = document.querySelector('#grid [data-diaglog]'); if (f) { try { f.focus(); } catch (eDL1) {} } }, 30);
           return;
         }
-        if ($('gate') && !$('gate').hidden) { e.preventDefault(); hideGate(); return; }
+        if ($('gate') && !$('gate').hidden) {
+          e.preventDefault();
+          if (!logged()) { try { if (window.SinalLog && SinalLog.exitApp) SinalLog.exitApp(); } catch (eEX) {} return; }
+          hideGate(); return;
+        }
         if ($('pin') && !$('pin').hidden) { e.preventDefault(); closePin(); return; }
         if (!$('eps').hidden) { e.preventDefault(); closeSeries(); return; }
         if (!$('addlist').hidden) { e.preventDefault(); $('addlist').hidden = true; return; }
@@ -11109,7 +11099,12 @@
     try {
       /* 1.9.158: com atualizacao obrigatoria na frente, Voltar nao fecha nem sai */
       if (UPD_MAND && $('upd') && !$('upd').hidden) { try { var ug = $('updGo'); if (ug) ug.focus(); } catch (eUB) {} return 'handled'; }
-      if ($('gate') && !$('gate').hidden) { hideGate(); return 'handled'; }
+      /* 1.9.164 (defeito que ele viu: Voltar pulava a tela de entrar): com conta
+         obrigatoria, Voltar nessa tela SAI do app, nunca entra por baixo. */
+      if ($('gate') && !$('gate').hidden) {
+        if (!logged()) return 'exit';
+        hideGate(); return 'handled';
+      }
       if ($('pin') && !$('pin').hidden) { closePin(); return 'handled'; }
       if ($('who') && !$('who').hidden) {
         /* 1.9.47: Voltar na tela de perfis fecha e, se o app esta na tela
@@ -11710,6 +11705,13 @@
   /* 1.9.45 (item 19): tela de perfis antes de abrir o app */
   function whoBack() {
     if (isKids()) return;   /* no infantil o Voltar nao troca de perfil */
+    /* 1.9.164 (regra dele): entrar em perfil SEMPRE pede a senha. Se o perfil ativo tem
+       senha, o Voltar nao pode fechar a tela e entrar por baixo - pede a senha. */
+    var at = profObj(state.profile);
+    if (at && at.pin && !at.kids) {
+      openPinFor(at, function () { closeWho(); });
+      return;
+    }
     closeWho();
   }
   function whoMaybeShow() {
@@ -11718,34 +11720,87 @@
        PRIMEIRO. O seletor de perfil so aparece depois que a conta foi criada ou pulada. */
     try { if (gateNeeded()) return; } catch (eGN) {}
     try { if ($('gate') && !$('gate').hidden) return; } catch (eGT) {}
-    if (!state.profiles || state.profiles.length < 2) return;
-    try { if (sessionStorage.getItem('sinal.who.skip') === '1') return; } catch (e) {}
+    /* 1.9.164: com um perfil so, a tela aparece se aquele perfil tem senha (sempre pede) */
+    var ativo = null;
+    try { ativo = profObj(state.profile); } catch (eA2) {}
+    var precisa = !!(ativo && ativo.pin && !ativo.kids);
+    if (!state.profiles || (state.profiles.length < 2 && !precisa)) return;
+    try { if (sessionStorage.getItem('sinal.who.skip') === '1' && !precisa) return; } catch (e) {}
     openWho();
   }
-  var whoOutT = 0;
+  var whoOutT = 0, whoOutArmed = 0;
   /* 1.9.163: sair da conta pela tela de perfis. Dois toques (ou dois OKs no controle)
-     para nao derrubar a conta sem querer, e o aviso volta sozinho em 4 segundos. */
-  function whoSignOut() {
-    var wo = $('whoOut');
-    if (wo) { wo.removeAttribute('data-armed'); wo.textContent = 'Sair da conta'; }
-    try { closeWho(); } catch (e1) {}
-    try { doLogout(); } catch (e2) {}
-  }
-  function wireWhoOut() {
+     para nao derrubar a conta sem querer, e o aviso volta sozinho em 4 segundos.
+     1.9.164 (defeito que ele viu: pedia confirmacao de novo): o estado do aviso fica
+     numa variavel, nao no texto do botao. Se a tela de perfis se redesenhar no meio
+     (sincronizacao, troca de perfil), a confirmacao continua valendo. */
+  function whoOutLabel() {
     var wo = $('whoOut');
     if (!wo) return;
     wo.hidden = !logged();
-    wo.removeAttribute('data-armed');
-    wo.textContent = 'Sair da conta';
+    wo.textContent = whoOutArmed ? 'Sair mesmo?' : 'Sair da conta';
+  }
+  function whoSignOut() {
+    whoOutArmed = 0;
+    clearTimeout(whoOutT);
+    try { closeWho(); } catch (e1) {}
+    try { doLogout(); } catch (e2) {}
+  }
+  var gatePairTok = '', gatePairTimer = 0, gatePairAt = 0;
+  function gatePairStop() {
+    if (gatePairTimer) { clearInterval(gatePairTimer); gatePairTimer = 0; }
+  }
+  /* a TV pede um codigo novo, desenha o QR e fica consultando ate o celular conectar */
+  function gatePairStart() {
+    if (!state.tv || logged()) return;
+    if (!document.getElementById('gPairQr')) return;
+    if (gatePairTok && gatePairTimer && (Date.now() - gatePairAt) < 480000) return;
+    gatePairStop();
+    api('/api/pair/new', { auth: false, method: 'POST', body: {} }).then(function (r) {
+      gatePairTok = r.pairToken; gatePairAt = Date.now();
+      var box = document.getElementById('gPairQr');
+      if (box) {
+        loadScript('qrcode.js').then(function () {
+          try {
+            var qr = qrcode(0, 'M');
+            qr.addData(srv() + '/tv?t=' + encodeURIComponent(r.pairToken));
+            qr.make();
+            box.innerHTML = qr.createSvgTag({ cellSize: 3, margin: 1 });
+          } catch (eQ1) { box.innerHTML = ''; }
+        }).catch(function () {});
+      }
+      var sc = document.getElementById('gPairCode');
+      if (sc) sc.textContent = r.short || '';
+      gatePairTimer = setInterval(function () {
+        api('/api/pair/poll?t=' + encodeURIComponent(gatePairTok), { auth: false }).then(function (q) {
+          if (!q || q.status !== 'ok') return;
+          gatePairStop();
+          deriveKeyB64(gatePairTok, 'sinal-pair').then(function (pk) {
+            return decJson(q.wrapped, pk);
+          }).then(function (w) {
+            acct.user = q.user; acct.token = q.token; acct.device = q.device; acct.keyB64 = w.key;
+            acct.rev = 0; acct.updatedAt = 0; acct.lastSync = Date.now(); acct.pushedHash = '';
+            acct.pending = ''; acct.pendingPass = '';
+            saveAcct(); renderAcct();
+            toast('TV conectada à conta ' + q.user);
+            afterAuth();
+            return pull(true);
+          }).catch(function () {});
+        }).catch(function () {});
+      }, 2000);
+    }).catch(function () {});
+  }
+
+  function wireWhoOut() {
+    var wo = $('whoOut');
+    if (!wo) return;
+    whoOutLabel();
     wo.onclick = function () {
-      if (wo.getAttribute('data-armed') === '1') { whoSignOut(); return; }
-      wo.setAttribute('data-armed', '1');
-      wo.textContent = 'Sair mesmo?';
+      if (whoOutArmed) { whoSignOut(); return; }
+      whoOutArmed = 1;
+      whoOutLabel();
       clearTimeout(whoOutT);
-      whoOutT = setTimeout(function () {
-        wo.removeAttribute('data-armed');
-        wo.textContent = 'Sair da conta';
-      }, 4000);
+      whoOutT = setTimeout(function () { whoOutArmed = 0; whoOutLabel(); }, 4000);
     };
   }
   function openWho() {
@@ -11768,6 +11823,7 @@
     try { sessionStorage.setItem('sinal.who.skip', '1'); } catch (e) {}
   }
   function renderWho() {
+    try { whoOutLabel(); } catch (eWL) {}
     var g = $('whoGrid');
     if (!g) return;
     g.innerHTML = state.profiles.map(function (pr) {
@@ -12537,6 +12593,23 @@
         return false;
       }
       acct.pending = ''; acct.pendingPass = '';
+      var lastAcct = '';
+      try { lastAcct = localStorage.getItem(K_LASTACCT) || ''; } catch (eLA2) {}
+      if (lastAcct && lastAcct !== r.user) {
+        /* outra conta neste aparelho: apaga o que ficou da anterior e recomeca limpo,
+           senao a lista/perfil antigos iriam junto no primeiro envio */
+        try { localStorage.setItem('sinal.wipe.pending', '1'); } catch (eW4) {}
+        try { localStorage.setItem(K_LASTACCT, r.user); } catch (eLA3) {}
+        return deriveKeyB64(p, 'sinal-e2e|' + r.user).then(function (k) {
+          acct.user = r.user; acct.token = r.token; acct.device = r.device; acct.keyB64 = k;
+          acct.admin = !!r.admin; acct.rev = 0; acct.updatedAt = 0; acct.lastSync = Date.now(); acct.pushedHash = '';
+          acct.pending = ''; acct.pendingPass = '';
+          saveAcct();
+          setTimeout(function () { try { location.reload(); } catch (eR2) {} }, 120);
+          return true;
+        });
+      }
+      try { localStorage.setItem(K_LASTACCT, r.user); } catch (eLA3b) {}
       return deriveKeyB64(p, 'sinal-e2e|' + r.user).then(function (k) {
         acct.user = r.user; acct.token = r.token; acct.device = r.device; acct.keyB64 = k;
         acct.admin = !!r.admin;
@@ -12562,6 +12635,7 @@
         : m === 'senha_errada' ? 'Senha errada.'
         : m === 'nao_encontrado' ? 'E-mail não encontrado. Se for a primeira vez, toque em Criar conta.'
         : m === 'email_invalido' ? 'Digite um e-mail válido.'
+        : m === 'email_temporario' ? 'Esse e-mail não vale para cadastro. Use um e-mail de verdade: esse domínio é de e-mail temporário.'
         : m === 'senha_curta' ? 'A senha precisa de pelo menos 6 caracteres.'
         : m === 'muitas_tentativas' ? 'Muitas tentativas seguidas. Espere 15 minutos.'
         : m === 'conta_antiga' ? 'Essa conta é de um teste antigo. Toque em Criar conta com o mesmo e-mail para começar de novo.'
@@ -12665,21 +12739,46 @@
   function pendingHTML() {
     return '<p class="sub">Conta criada. Falta o administrador aprovar para liberar o app.</p>' +
       '<p class="fine">E-mail da conta: <b>' + esc(acct.pending || '') + '</b></p>' +
-      '<p class="fine">Quando ele aprovar, toque em "Já fui aprovado" para entrar.</p>' +
+      '<p class="fine">Assim que ele aprovar, o app entra sozinho aqui. Pode deixar esta tela aberta.</p>' +
       '<div class="row" style="display:flex;gap:10px;flex-wrap:wrap">' +
-      '<button class="btn primary" id="pTry">Já fui aprovado</button>' +
       '<button class="btn ghost" id="pOut">Usar outro e-mail</button></div>' +
       (acct.err ? '<p class="fine" style="color:var(--warn)">' + esc(acct.err) + '</p>' : '');
   }
+  var pendingTimer = 0;
+  function pendingStop() { if (pendingTimer) { clearInterval(pendingTimer); pendingTimer = 0; } }
+  /* 1.9.164 (pedido dele): sem botao de "ja fui aprovado". O app fica perguntando ao
+     rele de 8 em 8 segundos e entra sozinho no instante em que o administrador aprova. */
+  function pendingTry() {
+    if (!acct.pending || !acct.pendingPass) return;
+    var mail = acct.pending, pw = acct.pendingPass;
+    authVerifier(pw, mail).then(function (ver) {
+      return apiAuth(false, mail, ver, pw, state.tv ? 'TV' : 'Celular');
+    }).then(function (r) {
+      if (!r || r.pending || !r.token) return;
+      pendingStop();
+      return deriveKeyB64(pw, 'sinal-e2e|' + r.user).then(function (k) {
+        acct.user = r.user; acct.token = r.token; acct.device = r.device; acct.keyB64 = k;
+        acct.admin = !!r.admin; acct.rev = 0; acct.updatedAt = 0; acct.lastSync = Date.now(); acct.pushedHash = '';
+        acct.pending = ''; acct.pendingPass = '';
+        saveAcct(); renderAcct(); renderGate();
+        whoReset();
+        try { hideGate(); } catch (eH) {}
+        toast('Conta aprovada. Bem-vindo!');
+        return pull(true).then(function () { return push(true); }).then(function () { return ensureRecCode(r.user); }).catch(function () {});
+      });
+    }).catch(function () {});
+  }
   function wirePending() {
-    var b1 = document.getElementById('pTry');
-    if (b1) b1.onclick = function () {
-      if (!acct.pendingPass) { acct.pending = ''; acct.err = ''; renderGate(); renderAcct(); return; }
-      acct.err = '';
-      doLogin(acct.pending, acct.pendingPass, false).then(function (ok) { if (ok) afterAuth(); });
-    };
     var b2 = document.getElementById('pOut');
-    if (b2) b2.onclick = function () { acct.pending = ''; acct.pendingPass = ''; acct.err = ''; renderGate(); renderAcct(); };
+    if (b2) b2.onclick = function () {
+      pendingStop();
+      acct.pending = ''; acct.pendingPass = ''; acct.err = '';
+      renderGate(); renderAcct();
+    };
+    if (acct.pending && acct.pendingPass && !pendingTimer) {
+      pendingTimer = setInterval(function () { try { pendingTry(); } catch (ePT) {} }, 8000);
+      setTimeout(function () { try { pendingTry(); } catch (ePT2) {} }, 2500);
+    }
   }
   function recCodeHTML() {
     var aviso = acct.pending ? '<p class="fine" style="color:var(--warn)">Sua conta está aguardando a aprovação do administrador. Depois de aprovada, entre com e-mail e senha.</p>' : '';
@@ -12806,7 +12905,14 @@
     var t = acct.token;
     acct.user = ''; acct.token = ''; acct.device = ''; acct.keyB64 = ''; acct.rev = 0; acct.updatedAt = 0; acct.devices = []; acct.pulled = false;
     acct.code = ''; acct.codeFor = ''; acct.mode = '';
+    try { localStorage.removeItem(K_LASTACCT); } catch (eLA) {}
     saveAcct(); renderAcct();
+    /* 1.9.164: sai da conta e limpa o aparelho (perfis, senhas de perfil, listas,
+       favoritos, historico). Volta so quando a MESMA conta entrar de novo. */
+    try { localStorage.setItem('sinal.wipe.pending', '1'); } catch (eWP) {}
+    try { localStorage.setItem('sinal.wipe.log.v1', 'marca:' + (acct.user || '-') + ':' + Date.now()); } catch (eD2) {}
+    setTimeout(function () { try { location.reload(); } catch (eRL) {} }, 120);
+    return;
     /* 1.9.162: sem conta nao fica nada aberto - volta para a tela de entrar */
     try { if (gateNeeded()) showGate(); } catch (eLG) {}
     if (t) api('/api/logout', { method: 'POST', body: {} }).catch(function () {});
@@ -13116,8 +13222,17 @@
         '<button class="btn ghost" id="gRecover">Esqueci a senha</button></div>' +
         '<p class="fine" style="margin-top:10px">Ao criar a conta aparece um código de recuperação: guarde ele. Com o código você volta à conta mesmo se esquecer a senha.</p>' +
         (acct.err ? '<p class="fine" style="color:var(--warn);margin-top:10px">' + esc(acct.err) + '</p>' : '');
-      /* 1.9.163 (pedido dele): a parte do celular saiu da tela de entrar por enquanto;
-         o QR para digitar e-mail e senha no celular entra no lugar dela. */
+      /* 1.9.164 (pedido dele): QR para entrar pela TV sem digitar no controle. Quem
+         escaneia cai na pagina /tv do rele, digita e-mail e senha no celular e a TV entra. */
+      if (state.tv) {
+        h += '<div class="sep"></div><p class="sub">No celular: aponte a câmera para o código e entre por lá. A TV entra sozinha.</p>' +
+          '<div class="row" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">' +
+          '<div id="gPairQr" class="qrbox" style="padding:10px;margin:0"></div>' +
+          '<div><p class="fine">ou abra no celular</p>' +
+          '<p class="fine" style="word-break:break-all"><b>' + esc(srv().replace(/^https?:\/\//, '') + '/tv') + '</b></p>' +
+          '<p class="fine">e digite o código</p>' +
+          '<p style="font-size:26px;letter-spacing:6px;margin:2px 0"><b id="gPairCode">······</b></p></div></div>';
+      }
     }
     box.innerHTML = h;
     var $i = function (id) { return document.getElementById(id); };
@@ -13129,10 +13244,60 @@
     };
     if ($i('aStartPair')) $i('aStartPair').onclick = startPair;
     wireRec(box);
+    try { gatePairStart(); } catch (eGP) {}
   }
 
   /* 1.9.162: entrou mas tem codigo de recuperacao para mostrar -> a tela do codigo aparece */
+  /* 1.9.164 (regra dele): sair da conta apaga os dados daquela conta NESTE aparelho.
+     Outra conta comeca limpa; a mesma conta volta pelo sincronismo quando entrar de novo.
+     Apaga tudo que e nosso (sinal.*) menos o endereco do rele e a ultima conta usada. */
+  var K_LASTACCT = 'sinal.lastacct.v1';
+  /* 1.9.164: a limpeza roda na ABERTURA seguinte (dois passos), porque apagar no meio
+     do logout deixava o app redesenhar por cima. Sai da conta -> marca -> recarrega ->
+     aqui apaga tudo da conta anterior menos o endereco do rele. */
+  function wipeCheckOnBoot() {
+    var pend = '';
+    try { pend = localStorage.getItem('sinal.wipe.pending') || ''; } catch (e0) {}
+    if (pend !== '1') return;
+    var fora = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf('sinal.') !== 0) continue;
+        if (k === 'sinal.srv.v1' || k === 'sinal.wipe.pending' || k === 'sinal.lastacct.v1') continue;
+        fora.push(k);
+      }
+    } catch (e1) {}
+    for (var j = 0; j < fora.length; j++) { try { localStorage.removeItem(fora[j]); } catch (e2) {} }
+    try { localStorage.setItem('sinal.wipe.log.v1', 'feito:' + fora.length + ':' + Date.now()); } catch (eD1) {}
+    try { localStorage.removeItem('sinal.wipe.pending'); } catch (e3) {}
+    try { sessionStorage.removeItem('sinal.who.skip'); sessionStorage.removeItem('sinal.gate.skip'); } catch (e4) {}
+  }
+
+  function wipeLocalData() {
+    var keep = { 'sinal.srv.v1': 1, 'sinal.lastacct.v1': 1 };
+    var fora = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf('sinal.') !== 0) continue;
+        if (keep[k]) continue;
+        fora.push(k);
+      }
+    } catch (eW0) {}
+    for (var j = 0; j < fora.length; j++) { try { localStorage.removeItem(fora[j]); } catch (eW1) {} }
+    try { sessionStorage.removeItem('sinal.who.skip'); sessionStorage.removeItem('sinal.gate.skip'); } catch (eW2) {}
+    return fora.length;
+  }
+
+  function whoReset() {
+    /* 1.9.164 (defeito que ele viu: entrou e foi direto para a tela inicial, sem escolher
+       perfil e sem definir a senha do perfil). O "ja vi a tela de perfis" desta sessao
+       ficava valendo entre contas; agora ele e limpo em toda entrada e em toda saida. */
+    try { sessionStorage.removeItem('sinal.who.skip'); } catch (eWR) {}
+  }
   function afterAuth() {
+    whoReset();
     if (acct.code) { try { showGate(); } catch (eA) {} renderAcct(); renderGate(); return; }
     hideGate();
   }
@@ -13149,6 +13314,8 @@
   function hideGate() {
     var g = $('gate');
     if (g) g.hidden = true;
+    try { gatePairStop(); } catch (eGPS) {}
+    try { pendingStop(); } catch (ePS) {}
     try { sessionStorage.setItem('sinal.gate.skip', '1'); } catch (e) {}
     try { localStorage.setItem('sinal.gate.skip.v1', '1'); } catch (e) {}
     renderProfBtn();
@@ -14334,9 +14501,8 @@
     if (gear) gear.style.display = (kids || !adm) ? 'none' : (state.view === 'home' ? 'none' : '');
     /* 1.9.49: o painel "Seu player, do seu jeito" tambem adicionava lista; no
        infantil fica so o aviso. */
-    var ea = $('emptyAdd'), eb = $('emptyBr');
+    var ea = $('emptyAdd');
     if (ea) ea.hidden = kids;
-    if (eb) eb.hidden = kids;
     var ep = $('empty');
     if (ep) {
       var pp = ep.querySelector('p');
@@ -15588,6 +15754,7 @@
   }
 
   function boot() {
+    try { wipeCheckOnBoot(); } catch (eWB) {}
     try {
       try {
         if (/[?&](safe|wipe)=1/.test(location.search)) {

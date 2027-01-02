@@ -8,7 +8,7 @@ const KV = {
   async delete(k) { store.delete(k); },
   async list(o = {}) { const pre = o.prefix || ''; return { keys: [...store.keys()].filter(k => k.startsWith(pre)).map(name => ({ name })) }; }
 };
-const env = { SINAL_KV: KV, ADMIN_EMAIL: process.env.ADMIN_EMAIL || 'admin@sinal.test', APPROVAL: process.env.APPROVAL || 'on', ADMIN_BOOT: process.env.ADMIN_BOOT || '', TMDB_KEY: process.env.TMDB_KEY || '', OPENSUBS_KEY: process.env.OPENSUBS_KEY || '' };
+const env = { SINAL_KV: KV, ADMIN_EMAIL: process.env.ADMIN_EMAIL || 'admin@sinal.test', APPROVAL: process.env.APPROVAL || 'on', ADMIN_BOOT: process.env.ADMIN_BOOT || '', TMDB_KEY: process.env.TMDB_KEY || '', OPENSUBS_KEY: process.env.OPENSUBS_KEY || '', ALLOW_TEST_DOMAINS: process.env.ALLOW_TEST_DOMAINS || '0' };
 try {
   for (const line of (await import('node:fs')).readFileSync('/workspace/sinal/android/.keys.env', 'utf8').split('\n')) {
     const m = line.match(/^(TMDB_KEY|OPENSUBS_KEY)=["']?(.+?)["']?$/);
