@@ -1,8 +1,8 @@
 {
- "version": "1.9.161",
- "versionCode": 170,
- "minVersion": "1.9.161",
+ "version": "1.9.162",
+ "versionCode": 171,
+ "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Controle de cadastros: cadastro novo fica aguardando a aprovacao do dono do app, com area de administracao na Conta e pagina /admin para listar, aprovar e remover. As chaves do TMDB e do OpenSubtitles sairam do site e do app e agora ficam no rele.",
+ "notes": "Conta obrigatoria desde a primeira abertura, com aprovacao do administrador antes de liberar o app. Codigo de recuperacao de senha mostrado uma vez no cadastro (esqueceu a senha, volta sem perder nada). O seletor de perfil so aparece depois da conta. Senha de 4 digitos por perfil, escolhida na primeira entrada, e o administrador pode zerar quando quiser. Kids entra sem senha e so sai com a senha de outro perfil.",
  "size": "405 KB"
 }

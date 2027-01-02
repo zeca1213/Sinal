@@ -70,10 +70,13 @@ const OS_OK = [/^subtitles$/, /^download$/, /^infos\/formats$/];
 /* limite por IP na memoria do Worker: nao gasta escrita do KV (o KV gratis tem
    1.000 escritas por dia, e cada capa gastaria uma) e nao guarda nada em log. */
 const RL = new Map();
-function rateMem(ip, limit) {
+function rateMem(ip, limit, tag) {
+  /* 1.9.162: cada grupo de rota tem seu proprio contador. Antes todos dividiam o mesmo
+     numero por minuto, entao as capas do TMDB (240) estouravam o limite da recuperacao (20). */
+  const key = (tag || 'g') + '|' + ip;
   const min = Math.floor(Date.now() / 60000);
-  const cur = RL.get(ip);
-  if (!cur || cur.min !== min) { RL.set(ip, { min, n: 1 }); if (RL.size > 4000) RL.clear(); return true; }
+  const cur = RL.get(key);
+  if (!cur || cur.min !== min) { RL.set(key, { min, n: 1 }); if (RL.size > 4000) RL.clear(); return true; }
   cur.n++;
   return cur.n <= limit;
 }
@@ -129,7 +132,8 @@ async function listUsers(KV, dev) {
       const usr = await KV.get(k.name, 'json');
       if (!usr) continue;
       const u = k.name.slice(5);
-      out.push({ email: u, created: usr.created || 0, status: stOf(usr), devices: (dev[u] || {}).n || 0, lastSeen: (dev[u] || {}).last || 0 });
+      out.push({ email: u, created: usr.created || 0, status: stOf(usr), devices: (dev[u] || {}).n || 0, lastSeen: (dev[u] || {}).last || 0,
+        profiles: Array.isArray(usr.profiles) ? usr.profiles : [], pinReset: Array.isArray(usr.pinReset) ? usr.pinReset : [] });
     }
     cursor = r.list_complete ? null : r.cursor;
   } while (cursor);
@@ -203,11 +207,20 @@ const ADMIN_HTML = [
 '   (u.status==="pending"?"<span class=\\"tag p\\">pendente</span>":"<span class=\\"tag a\\">ativo</span>")+"</div><div class=\\"meta\\">criada em "+quando(u.created)+',
 '   " - "+(u.devices||0)+" aparelho(s)</div></div>";',
 '   if(u.status==="pending")h+="<button class=\\"ok\\" data-ok=\\""+u.email+"\\">Aprovar</button>";',
+'   (u.profiles||[]).forEach(function(pf){h+="<div class=\\"meta\\">perfil: "+pf.name+(pf.kids?" (kids)":"")+" <button class=\\"rm\\" data-zp=\\""+u.email+"|"+pf.id+"\\">zerar senha</button></div>"});',
+'   h+="<div class=\\"meta\\"><input data-np=\\""+u.email+"\\" placeholder=\\"novo perfil\\" style=\\"width:110px\\"> <button class=\\"ok\\" data-ap=\\""+u.email+"\\">criar perfil</button></div>";',
 '   h+="<button class=\\"rm\\" data-rm=\\""+u.email+"\\">Remover</button></div>"',
 '  });',
 '  el("lista").innerHTML=h;',
 '  [].slice.call(document.querySelectorAll("[data-ok]")).forEach(function(b){b.onclick=function(){',
 '   api("/api/admin/approve",{body:{email:b.getAttribute("data-ok")}}).then(function(){msg("m2","Aprovado.","bom");carregar()}).catch(function(e){msg("m2","Nao aprovou: "+e.message,"erro")})}});',
+'  [].slice.call(document.querySelectorAll("[data-zp]")).forEach(function(b){b.onclick=function(){',
+'   var v=b.getAttribute("data-zp").split("|");',
+'   api("/api/admin/pinreset",{body:{email:v[0],profileId:v[1]}}).then(function(){msg("m2","Senha do perfil zerada: no proximo acesso a pessoa escolhe outra.","bom");carregar()}).catch(function(e){msg("m2","Nao zerou: "+e.message,"erro")})}});',
+'  [].slice.call(document.querySelectorAll("[data-ap]")).forEach(function(b){b.onclick=function(){',
+'   var m=b.getAttribute("data-ap"),i=document.querySelector("[data-np=\\""+m+"\\"]"),nome=(i&&i.value||"").trim();',
+'   if(!nome){msg("m2","Escreva o nome do perfil.","erro");return}',
+'   api("/api/admin/profiles",{body:{email:m,add:[{name:nome}]}}).then(function(){msg("m2","Perfil criado: ele aparece no aparelho da pessoa na proxima sincronizacao.","bom");carregar()}).catch(function(e){msg("m2","Nao criou: "+e.message,"erro")})}});',
 '  [].slice.call(document.querySelectorAll("[data-rm]")).forEach(function(b){b.onclick=function(){',
 '   if(!confirm("Remover a conta "+b.getAttribute("data-rm")+"? Os dados sincronizados dela somem."))return;',
 '   api("/api/admin/users/"+encodeURIComponent(b.getAttribute("data-rm")),{method:"DELETE"}).then(function(){msg("m2","Conta removida.","bom");carregar()}).catch(function(e){msg("m2","Nao removeu: "+e.message,"erro")})}})',
@@ -259,7 +272,12 @@ export default {
         const salt = newSalt();
         const adm = isAdmin(env, u);
         const status = (adm || !approvalOn(env)) ? 'active' : 'pending';
-        await KV.put('user:' + u, JSON.stringify({ v: 2, salt, hash: await pbkdf2(a, salt), created: Date.now(), status }));
+        /* 1.9.162: codigo de recuperacao. O aparelho manda so o verificador do codigo e
+           a chave da conta ja embrulhada com ele; o servidor nao consegue abrir nada. */
+        const rec = String(body.recAuth || '');
+        const recSalt = newSalt();
+        const extra = authOK(rec) ? { recSalt, recHash: await pbkdf2(rec, recSalt), recWrap: String(body.recWrap || '').slice(0, 2000) } : {};
+        await KV.put('user:' + u, JSON.stringify({ v: 2, salt, hash: await pbkdf2(a, salt), created: Date.now(), status, ...extra }));
         /* pendente nao recebe sessao: sem token nao entra e nao sincroniza */
         if (status === 'pending') return json(200, { user: u, pending: true, v: 2 });
         const s = await newSession(KV, u, body.device);
@@ -360,7 +378,16 @@ export default {
         return json(200, { status: 'ok', token: s.token, user: pr.claimed.by, device: s.device, wrapped: pr.claimed.wrapped });
       }
       if (p === '/api/data' && req.method === 'GET') {
-        if (!auth) return json(401, { error: 'sem_sessao' });
+        /* 1.9.162: durante a recuperacao o token de recuperacao pode LER o pacote
+           (so ler: escrever so pelo /api/recover/finish). */
+        if (!auth) {
+          const rr = token ? await KV.get('rtok:' + token, 'json') : null;
+          if (rr) {
+            const dr = (await KV.get('data:' + rr.u, 'json')) || { rev: 0, blob: '', updatedAt: 0 };
+            return json(200, dr);
+          }
+          return json(401, { error: 'sem_sessao' });
+        }
         const d = (await KV.get('data:' + auth.u, 'json')) || { rev: 0, blob: '', updatedAt: 0 };
         return json(200, d);
       }
@@ -411,7 +438,31 @@ export default {
       if (p === '/api/me') {
         if (!auth) return json(401, { error: 'sem_sessao' });
         const me = await KV.get('user:' + auth.u, 'json');
-        return json(200, { user: auth.u, admin: isAdmin(env, auth.u), status: stOf(me) });
+        return json(200, { user: auth.u, admin: isAdmin(env, auth.u), status: stOf(me), rec: !!(me && me.recHash),
+          pinReset: (me && Array.isArray(me.pinReset)) ? me.pinReset : [],
+          adminProfiles: (me && Array.isArray(me.adminProfiles)) ? me.adminProfiles : [],
+          adminProfilesRev: (me && me.adminProfilesRev) || 0 });
+      }
+      /* 1.9.162: o aparelho publica so o indice dos perfis (id, nome, kids) para o admin
+         poder escolher qual zerar. Nada de lista, favorito ou historico. */
+      if (p === '/api/profiles/index' && req.method === 'POST') {
+        if (!auth) return json(401, { error: 'sem_sessao' });
+        const usr = await KV.get('user:' + auth.u, 'json');
+        if (!usr) return json(401, { error: 'sem_sessao' });
+        const src = Array.isArray(body.profiles) ? body.profiles.slice(0, 30) : [];
+        usr.profiles = src.map(x => ({ id: String((x && x.id) || '').slice(0, 40), name: String((x && x.name) || '').slice(0, 40), kids: !!(x && x.kids) }));
+        await KV.put('user:' + auth.u, JSON.stringify(usr));
+        return json(200, { ok: true, count: usr.profiles.length });
+      }
+      /* o aparelho avisa que ja zerou o PIN destes perfis */
+      if (p === '/api/pinreset/ack' && req.method === 'POST') {
+        if (!auth) return json(401, { error: 'sem_sessao' });
+        const usr = await KV.get('user:' + auth.u, 'json');
+        if (!usr) return json(401, { error: 'sem_sessao' });
+        const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+        usr.pinReset = body.all ? [] : (Array.isArray(usr.pinReset) ? usr.pinReset : []).filter(x => x !== '*' && ids.indexOf(x) < 0);
+        await KV.put('user:' + auth.u, JSON.stringify(usr));
+        return json(200, { ok: true, pinReset: usr.pinReset });
       }
       /* primeiro acesso do dono: exige o codigo do rele (secret ADMIN_BOOT).
          Serve para criar a conta admin sem que ninguem possa chegar antes, e tambem
@@ -422,7 +473,7 @@ export default {
         if (!u) return json(503, { error: 'sem_admin' });
         if (String(body.email || '').toLowerCase().trim() !== u) return json(403, { error: 'email_admin' });
         if (!want || String(body.boot || '').trim() !== want) return json(403, { error: 'codigo' });
-        if (!rateMem(req.headers.get('cf-connecting-ip') || 'x', 20)) return json(429, { error: 'muitas' });
+        if (!rateMem(req.headers.get('cf-connecting-ip') || 'x', 20, 'claim')) return json(429, { error: 'muitas' });
         if (!authOK(String(body.auth || ''))) return json(400, { error: 'senha_curta' });
         const salt = newSalt();
         const cur = (await KV.get('user:' + u, 'json')) || {};
@@ -435,11 +486,75 @@ export default {
         const s = await newSession(KV, u, body.device || 'Dono');
         return json(200, { token: s.token, user: u, device: s.device, v: 2, admin: true });
       }
+      /* ---------- codigo de recuperacao de senha (1.9.162) ---------- */
+      if (p === '/api/recover/setup' && req.method === 'POST') {
+        if (!auth) return json(401, { error: 'sem_sessao' });
+        const rec = String(body.recAuth || '');
+        if (!authOK(rec)) return json(400, { error: 'codigo_fraco' });
+        const usr = await KV.get('user:' + auth.u, 'json');
+        if (!usr) return json(401, { error: 'sem_sessao' });
+        const recSalt = newSalt();
+        usr.recSalt = recSalt;
+        usr.recHash = await pbkdf2(rec, recSalt);
+        usr.recWrap = String(body.recWrap || '').slice(0, 2000);
+        usr.recAt = Date.now();
+        await KV.put('user:' + auth.u, JSON.stringify(usr));
+        return json(200, { ok: true });
+      }
+      if (p === '/api/recover/begin' && req.method === 'POST') {
+        const u = String(body.email || '').toLowerCase().trim();
+        const rec = String(body.recAuth || '');
+        if (!mailOK(u) || !authOK(rec)) return json(400, { error: 'dados' });
+        if (!rateMem(req.headers.get('cf-connecting-ip') || 'x', 20, 'rec')) return json(429, { error: 'muitas' });
+        if (await ratePeek(KV, 'rrec:' + u) >= 10) return json(429, { error: 'muitas_tentativas' });
+        const usr = await KV.get('user:' + u, 'json');
+        if (!usr || !usr.recHash) return json(404, { error: 'sem_codigo' });
+        if (stOf(usr) === 'pending') return json(403, { error: 'pendente' });
+        if (await pbkdf2(rec, usr.recSalt) !== usr.recHash) {
+          await rateHit(KV, 'rrec:' + u, 900);
+          return json(401, { error: 'codigo_errado' });
+        }
+        const rt = rand(40);
+        await KV.put('rtok:' + rt, JSON.stringify({ u, created: Date.now() }), { expirationTtl: 600 });
+        return json(200, { token: rt, recWrap: usr.recWrap || '' });
+      }
+      if (p === '/api/recover/finish' && req.method === 'POST') {
+        const rt = String(body.rtoken || '');
+        const rr = rt ? await KV.get('rtok:' + rt, 'json') : null;
+        if (!rr) return json(401, { error: 'sem_recuperacao' });
+        const u = rr.u;
+        const na = String(body.newAuth || '');
+        if (!authOK(na)) return json(400, { error: 'senha_curta' });
+        const usr = await KV.get('user:' + u, 'json');
+        if (!usr) return json(401, { error: 'sem_recuperacao' });
+        const blob = String(body.blob || '');
+        if (blob.length > MAX_BLOB) return json(413, { error: 'grande' });
+        const cur = (await KV.get('data:' + u, 'json')) || { rev: 0, blob: '', updatedAt: 0 };
+        if (Number(body.rev) !== cur.rev) return json(409, { error: 'conflito', rev: cur.rev });
+        const nx = { rev: cur.rev + 1, blob, updatedAt: Date.now() };
+        await KV.put('data:' + u, JSON.stringify(nx));
+        const salt = newSalt();
+        usr.salt = salt;
+        usr.hash = await pbkdf2(na, salt);
+        usr.changed = Date.now();
+        if (body.recWrap) usr.recWrap = String(body.recWrap).slice(0, 2000);
+        await KV.put('user:' + u, JSON.stringify(usr));
+        /* senha nova = chave nova: derruba as sessoes antigas */
+        const toks = await KV.list({ prefix: 'tok:', limit: 1000 });
+        for (const k of toks.keys) {
+          const v = await KV.get(k.name, 'json');
+          if (v && v.u === u) await KV.delete(k.name);
+        }
+        await KV.delete('rtok:' + rt);
+        await KV.delete('rl:rrec:' + u);
+        const s2 = await newSession(KV, u, body.device || 'Aparelho');
+        return json(200, { token: s2.token, user: u, device: s2.device, rev: nx.rev, v: 2, admin: isAdmin(env, u) });
+      }
       /* ---------- rotas de administracao (so a conta admin) ---------- */
       if (p === '/api/admin' || p.startsWith('/api/admin/')) {
         if (!auth) return json(401, { error: 'sem_sessao' });
         if (!isAdmin(env, auth.u)) return json(403, { error: 'sem_permissao' });
-        if (!rateMem(req.headers.get('cf-connecting-ip') || 'x', 180)) return json(429, { error: 'muitas' });
+        if (!rateMem(req.headers.get('cf-connecting-ip') || 'x', 180, 'adm')) return json(429, { error: 'muitas' });
         if (p === '/api/admin/users' && req.method === 'GET') {
           const dev = await devicesByUser(KV);
           return json(200, { users: await listUsers(KV, dev) });
@@ -454,6 +569,39 @@ export default {
             total: all.length,
             now: Date.now()
           });
+        }
+        if (p === '/api/admin/profiles' && req.method === 'POST') {
+          const u = String(body.email || '').toLowerCase().trim();
+          const usr = await KV.get('user:' + u, 'json');
+          if (!usr) return json(404, { error: 'nao_encontrado' });
+          const add = Array.isArray(body.add) ? body.add.slice(0, 20) : [];
+          const cur = Array.isArray(usr.adminProfiles) ? usr.adminProfiles : [];
+          let n = 0;
+          for (const x of add) {
+            const name = String((x && x.name) || '').trim().slice(0, 24);
+            if (!name) continue;
+            cur.push({ id: 'ad' + rand(6).toLowerCase(), name, kids: !!(x && x.kids), at: Date.now() });
+            n++;
+          }
+          usr.adminProfiles = cur.slice(0, 30);
+          usr.adminProfilesRev = (usr.adminProfilesRev || 0) + 1;
+          await KV.put('user:' + u, JSON.stringify(usr));
+          return json(200, { ok: true, criados: n, profiles: usr.adminProfiles, rev: usr.adminProfilesRev });
+        }
+        if (p === '/api/admin/pinreset' && req.method === 'POST') {
+          const u = String(body.email || '').toLowerCase().trim();
+          const usr = await KV.get('user:' + u, 'json');
+          if (!usr) return json(404, { error: 'nao_encontrado' });
+          const cur = Array.isArray(usr.pinReset) ? usr.pinReset : [];
+          if (body.all) usr.pinReset = ['*'];
+          else {
+            const id = String(body.profileId || '').slice(0, 40);
+            if (!id) return json(400, { error: 'perfil' });
+            if (cur.indexOf(id) < 0 && cur.indexOf('*') < 0) cur.push(id);
+            usr.pinReset = cur;
+          }
+          await KV.put('user:' + u, JSON.stringify(usr));
+          return json(200, { ok: true, email: u, pinReset: usr.pinReset });
         }
         if (p === '/api/admin/approve' && req.method === 'POST') {
           const u = String(body.email || '').toLowerCase().trim();
@@ -497,7 +645,7 @@ export default {
         if (!TMDB_OK.some(r => r.test(path))) return json(404, { error: 'caminho' });
         if (!env.TMDB_KEY) return json(503, { error: 'sem_chave' });
         const ip = req.headers.get('cf-connecting-ip') || 'x';
-        if (!rateMem(ip, 240)) return json(429, { error: 'muitas' });
+        if (!rateMem(ip, 240, 'tmdb')) return json(429, { error: 'muitas' });
         const u = new URL('https://api.themoviedb.org/3/' + path);
         url.searchParams.forEach((v, k) => { if (k !== 'api_key') u.searchParams.set(k, v); });
         if (!u.searchParams.get('language')) u.searchParams.set('language', 'pt-BR');
@@ -517,7 +665,7 @@ export default {
         if (!env.OPENSUBS_KEY) return json(503, { error: 'sem_chave' });
         if (req.method !== 'POST' && req.method !== 'GET') return json(405, { error: 'metodo' });
         const ip = req.headers.get('cf-connecting-ip') || 'x';
-        if (!rateMem(ip, 120)) return json(429, { error: 'muitas' });
+        if (!rateMem(ip, 120, 'os')) return json(429, { error: 'muitas' });
         const u = new URL('https://api.opensubtitles.com/api/v1/' + path);
         url.searchParams.forEach((v, k) => { if (k !== 'api_key') u.searchParams.set(k, v); });
         const h = { 'Api-Key': env.OPENSUBS_KEY, 'User-Agent': 'Sinal 1.9.160', 'Content-Type': 'application/json', 'Accept': 'application/json' };

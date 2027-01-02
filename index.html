@@ -1307,7 +1307,7 @@
   'use strict';
 
   var BR_LIST = 'https://iptv-org.github.io/iptv/countries/br.m3u';
-  window.SINAL_VER = '1.9.161';
+  window.SINAL_VER = '1.9.162';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -11353,16 +11353,16 @@
     return state.profiles.length ? state.profiles[0] : null;
   }
   /* sair do infantil e trocar de perfil pedem a senha do Adm (item 17/19) */
-  /* 1.9.156 (item 4 dele): sair do Kids aceita a senha de QUALQUER perfil adulto com
-     senha definida - nao mais uma senha unica do Adm. Sem nenhum adulto com senha, cai
-     na senha do aparelho (se existir). As senhas continuam separadas: para ENTRAR num
-     perfil so vale a senha daquele perfil. */
+  /* 1.9.162 (regra dele 21:04): o Kids entra sem senha, mas para SAIR do Kids serve a
+     senha de QUALQUER perfil que tenha uma (a do proprio Kids nao serve, senao a crianca
+     sairia sozinha). Sem nenhum perfil com senha, cai na senha do aparelho (se existir).
+     As senhas continuam separadas: para ENTRAR num perfil so vale a senha daquele perfil. */
   function adultPins() {
     var out = [];
     try {
       for (var i = 0; i < (state.profiles || []).length; i++) {
         var p = state.profiles[i];
-        if (p && p.adm && p.pin) out.push(p);
+        if (p && p.pin && !p.kids) out.push(p);
       }
     } catch (eAP) {}
     return out;
@@ -11708,6 +11708,10 @@
   }
   function whoMaybeShow() {
     if (/[?&]nowho=1/.test(location.search)) return;
+    /* 1.9.162 (item dele no primeiro uso): aparelho sem lista e sem conta pede a conta
+       PRIMEIRO. O seletor de perfil so aparece depois que a conta foi criada ou pulada. */
+    try { if (gateNeeded()) return; } catch (eGN) {}
+    try { if ($('gate') && !$('gate').hidden) return; } catch (eGT) {}
     if (!state.profiles || state.profiles.length < 2) return;
     try { if (sessionStorage.getItem('sinal.who.skip') === '1') return; } catch (e) {}
     openWho();
@@ -11715,6 +11719,8 @@
   function openWho() {
     var ov = $('who');
     if (!ov) return;
+    try { if (gateNeeded()) return; } catch (eOG) {}
+    try { if ($('gate') && !$('gate').hidden) return; } catch (eOG2) {}
     renderWho();
     ov.hidden = false;
     setTimeout(function () {
@@ -11748,7 +11754,7 @@
       var temKids = false;
       for (var i = 0; i < state.profiles.length; i++) if (state.profiles[i].kids) temKids = true;
       if (temKids && !adultPins().length && !pinExists()) {
-        foot.innerHTML = '<p class="fine" style="margin-top:10px">Para sair do Kids pedir senha, defina a senha de um perfil adulto (serve a de qualquer um).</p>' +
+        foot.innerHTML = '<p class="fine" style="margin-top:10px">Para sair do Kids pedir senha, defina a senha de um perfil (serve a de qualquer um, menos a do próprio Kids).</p>' +
           '<button class="btn" id="whoSetPin">Definir senha do Adm</button>';
         var bs = document.getElementById('whoSetPin');
         if (bs) bs.onclick = function () {
@@ -11789,7 +11795,8 @@
   /* 1.9.156: rele do QR/sincronizacao (Cloudflare Worker, plano gratis) - ligado em 01/01.
      Vazio desliga tudo e o app volta a funcionar so neste aparelho. */
   var DEFAULT_SRV = 'https://sinal-sync.zeca1213.workers.dev';
-  var acct = { user: '', token: '', device: '', keyB64: '', rev: 0, updatedAt: 0, lastSync: 0, err: '', busy: false, devices: [], pulled: false, pushedHash: '', legacy: false, admin: false, adminUsers: [], admOpen: false };
+  var acct = { user: '', token: '', device: '', keyB64: '', rev: 0, updatedAt: 0, lastSync: 0, err: '', busy: false, devices: [], pulled: false, pushedHash: '', legacy: false, admin: false, adminUsers: [], admOpen: false,
+    pending: '', pendingPass: '', code: '', codeFor: '', mode: '' };
   var syncTimer = 0, pairPoll = 0, pairToken = '', pairCode = '';
 
   function srv() {
@@ -11839,7 +11846,8 @@
   function api(path, opt) {
     opt = opt || {};
     var h = { 'content-type': 'application/json' };
-    if (opt.auth !== false && acct.token) h.authorization = 'Bearer ' + acct.token;
+    var tk = (opt.token !== undefined) ? opt.token : acct.token;
+    if (opt.auth !== false && tk) h.authorization = 'Bearer ' + tk;
     var method = opt.method || (opt.body ? 'POST' : 'GET');
     var body = opt.body ? JSON.stringify(opt.body) : '';
     var url = srv() + path;
@@ -11893,6 +11901,22 @@
      desse verificador. A chave que abre o pacote continua sendo derivada aqui. */
   function authVerifier(pass, email) {
     return deriveKeyB64(String(pass || ''), 'sinal-auth|' + String(email || '').trim().toLowerCase());
+  }
+  /* 1.9.162: codigo de recuperacao de senha. O codigo nunca vai ao servidor: vai o
+     verificador dele e a chave da conta embrulhada com ele. */
+  function recVer(code, email) {
+    return deriveKeyB64(String(code || '').trim().toUpperCase(), 'sinal-rec|' + String(email || '').trim().toLowerCase());
+  }
+  function recCode() {
+    var A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
+    try {
+      var b = new Uint8Array(20);
+      crypto.getRandomValues(b);
+      for (var i = 0; i < 20; i++) s += A.charAt(b[i] % A.length);
+    } catch (e) {
+      for (var j = 0; j < 20; j++) s += A.charAt(Math.floor(Math.random() * A.length));
+    }
+    return s.replace(/(.{4})(?=.)/g, '$1-');
   }
   function aesKey(keyB64) { return crypto.subtle.importKey('raw', fromB64(keyB64), 'AES-GCM', false, ['encrypt', 'decrypt']); }
   function encJson(obj, keyB64) {
@@ -12172,6 +12196,7 @@
 
   function loadAcct() {
     var a = read(K_ACCT, null);
+    if (a && a.pending && !a.token) { acct.pending = a.pending || ''; }
     if (!a || !a.token) return;
     acct.user = a.user || ''; acct.token = a.token; acct.device = a.device || '';
     acct.rev = a.rev || 0; acct.updatedAt = a.updatedAt || 0; acct.lastSync = a.lastSync || 0;
@@ -12182,7 +12207,8 @@
   }
   function saveAcct() {
     write(K_ACCT, { user: acct.user, token: acct.token, device: acct.device, rev: acct.rev,
-      updatedAt: acct.updatedAt, lastSync: acct.lastSync, pushedHash: acct.pushedHash || '', legacy: !!acct.legacy, admin: !!acct.admin });
+      updatedAt: acct.updatedAt, lastSync: acct.lastSync, pushedHash: acct.pushedHash || '', legacy: !!acct.legacy, admin: !!acct.admin,
+      pending: acct.pending || '' });
     try {
       if (acct.keyB64) localStorage.setItem(K_KEY, acct.keyB64);
       else localStorage.removeItem(K_KEY);
@@ -12426,9 +12452,11 @@
 
   /* 1.9.159: manda so o verificador. Se o rele ainda for o antigo (so entende senha
      crua), o app cai no jeito velho e continua funcionando ate o rele ser atualizado. */
-  function apiAuth(create, mail, ver, pass, dev) {
+  function apiAuth(create, mail, ver, pass, dev, extra) {
     var path = create ? '/api/signup' : '/api/login';
-    return api(path, { auth: false, body: { email: mail, auth: ver, device: dev } })
+    var b = { email: mail, auth: ver, device: dev };
+    if (extra) { b.recAuth = extra.recAuth; b.recWrap = extra.recWrap; }
+    return api(path, { auth: false, body: b })
       .catch(function (e) {
         var m = String((e && e.message) || e);
         if (m === 'senha_curta' || m === 'rota' || (e && e.status === 400)) {
@@ -12449,15 +12477,33 @@
     var dev = state.tv ? 'TV' : (/Android|iPhone/i.test(navigator.userAgent) ? 'Celular' : 'Navegador');
     /* 1.9.159: daqui pra frente vai so o verificador (PBKDF2 da senha feito no aparelho).
        A senha em si nao sai daqui, e o servidor nao consegue derivar a chave do pacote. */
-    return authVerifier(p, mail).then(function (ver) {
-      return apiAuth(create, mail, ver, p, dev);
+    var pk = null;
+    var pre = create ? deriveKeyB64(p, 'sinal-e2e|' + mail).then(function (k0) {
+      var cod = recCode();
+      return recVer(cod, mail).then(function (rv) {
+        return encJson({ key: k0 }, rv).then(function (wrap) {
+          return { code: cod, recAuth: rv, recWrap: wrap };
+        });
+      });
+    }) : Promise.resolve(null);
+    return pre.then(function (pkIn) {
+      pk = pkIn;
+      return authVerifier(p, mail).then(function (ver) {
+        return apiAuth(create, mail, ver, p, dev, pk);
+      });
     }).then(function (r) {
       if (r && r.pending) {
         acct.busy = false;
-        acct.err = 'Cadastro enviado. Aguardando a aprovação do dono do app: avisamos assim que liberarem.';
+        acct.pending = r.user || mail;
+        acct.pendingPass = p;
+        acct.err = '';
+        /* o codigo de recuperacao ja foi registrado: mostra agora, senao a pessoa perde */
+        if (pk && pk.code) { acct.code = pk.code; acct.codeFor = 'new'; }
+        saveAcct();
         renderAcct(); renderGate();
         return false;
       }
+      acct.pending = ''; acct.pendingPass = '';
       return deriveKeyB64(p, 'sinal-e2e|' + r.user).then(function (k) {
         acct.user = r.user; acct.token = r.token; acct.device = r.device; acct.keyB64 = k;
         acct.admin = !!r.admin;
@@ -12465,8 +12511,12 @@
         saveAcct();
         /* busca o que ja existe na conta, junta com o que esta aqui (migracao) e envia */
         return pull(true).then(function () { return push(true); });
+      }).then(function () {
+        if (pk) { acct.code = pk.code; acct.codeFor = 'new'; return true; }
+        return ensureRecCode(mail);
       });
     }).then(function () {
+      try { pushProfileIndex(); } catch (ePI3) {}
       acct.busy = false;
       migrSave(migrationSummary());
       renderAcct(); renderGate();
@@ -12487,6 +12537,206 @@
         : friendlySyncErr(e);
       renderAcct(); renderGate();
       return false;
+    });
+  }
+
+  /* 1.9.162: o administrador pode zerar o PIN de um perfil (ou de todos). O pacote e
+     cifrado e ele nao tem a chave, entao o pedido viaja como uma marca na CONTA no rele;
+     aqui o aparelho apaga o PIN, avisa o rele e o perfil volta ao estado de primeira
+     entrada (a pessoa escolhe uma senha nova ao entrar). */
+  function applyPinReset(list, tent) {
+    if (!list || !list.length) return;
+    /* o pedido pode chegar antes de os perfis deste aparelho estarem carregados */
+    if (!(state.profiles || []).length && (tent || 0) < 20) {
+      setTimeout(function () { applyPinReset(list, (tent || 0) + 1); }, 500);
+      return;
+    }
+    var all = list.indexOf('*') >= 0, n = 0, ids = [];
+    for (var i = 0; i < (state.profiles || []).length; i++) {
+      var pr = state.profiles[i];
+      if (!pr || !pr.pin) continue;
+      if (all || list.indexOf(pr.id) >= 0) { pr.pin = ''; pr.updatedAt = Date.now(); n++; ids.push(pr.id); }
+    }
+    if (n) {
+      saveProfiles();
+      try { renderProfiles(); } catch (e1) {}
+      try { renderWho(); } catch (e2) {}
+      toast('O administrador zerou a senha ' + (all ? 'dos perfis' : 'de um perfil') + '. Ao entrar, escolha uma nova.');
+      try { push(true); } catch (e3) {}
+    } else if (!all) {
+      /* nada para apagar aqui: nao confirma o pedido (outro aparelho da conta pode ter o PIN) */
+      return;
+    }
+    api('/api/pinreset/ack', { method: 'POST', body: all ? { all: true } : { ids: ids } }).catch(function () {});
+  }
+  /* 1.9.162: o administrador cria perfis na conta (decisao dele). Eles chegam pelo /api/me
+     e entram na lista deste aparelho sem senha: a pessoa escolhe a senha na primeira
+     entrada, como nos outros. So entra, nunca apaga perfil daqui. */
+  function mergeAdminProfiles(list, rev) {
+    if (!list || !list.length) return;
+    var KEY = 'sinal.aprev.v1', last = 0;
+    try { last = Number(localStorage.getItem(KEY) || 0); } catch (e0) {}
+    if (rev && rev <= last) return;
+    var added = 0;
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      if (!a || !a.id) continue;
+      var tem = false;
+      for (var j = 0; j < (state.profiles || []).length; j++) if (state.profiles[j].id === a.id) { tem = true; break; }
+      if (tem) continue;
+      state.profiles.push({ id: a.id, name: a.name || 'Perfil', av: a.kids ? 'kid' : 'man', kids: !!a.kids, adm: false, pin: '', builtin: false, updatedAt: Date.now() });
+      added++;
+    }
+    try { localStorage.setItem(KEY, String(rev || 0)); } catch (e1) {}
+    if (added) {
+      saveProfiles();
+      try { renderWho(); } catch (e2) {}
+      try { renderProfiles(); } catch (e3) {}
+      try { push(true); } catch (e4) {}
+      toast('O administrador criou ' + added + (added > 1 ? ' perfis' : ' perfil') + '. Escolha a senha ao entrar.');
+    }
+    try { pushProfileIndex(); } catch (e5) {}
+  }
+
+  /* so o indice dos perfis (id, nome, infantil) vai para a conta, para o admin poder
+     escolher qual zerar. Listas, favoritos e historico continuam so no pacote cifrado. */
+  function pushProfileIndex() {
+    if (!logged()) return Promise.resolve(false);
+    var list = (state.profiles || []).map(function (p) { return { id: p.id, name: p.name, kids: !!p.kids }; });
+    var sig = JSON.stringify(list), last = '';
+    try { last = localStorage.getItem('sinal.pidx.v1') || ''; } catch (e) {}
+    if (sig === last) return Promise.resolve(false);
+    return api('/api/profiles/index', { method: 'POST', body: { profiles: list } }).then(function () {
+      try { localStorage.setItem('sinal.pidx.v1', sig); } catch (e) {}
+      return true;
+    }).catch(function () { return false; });
+  }
+
+  /* 1.9.162: contas criadas antes do codigo de recuperacao ganham um na primeira entrada */
+  function ensureRecCode(mail) {
+    return api('/api/me').then(function (m) {
+      if (!m || m.rec) return false;
+      var cod = recCode();
+      return recVer(cod, mail).then(function (rv) {
+        return encJson({ key: acct.keyB64 }, rv).then(function (wrap) {
+          return api('/api/recover/setup', { body: { recAuth: rv, recWrap: wrap } }).then(function () {
+            acct.code = cod; acct.codeFor = 'setup';
+            return true;
+          });
+        });
+      });
+    }).catch(function () { return false; });
+  }
+
+  /* 1.9.162: cadastro novo fica esperando a aprovacao do administrador */
+  function pendingHTML() {
+    return '<p class="sub">Conta criada. Falta o administrador aprovar para liberar o app.</p>' +
+      '<p class="fine">E-mail da conta: <b>' + esc(acct.pending || '') + '</b></p>' +
+      '<p class="fine">Quando ele aprovar, toque em "Já fui aprovado" para entrar.</p>' +
+      '<div class="row" style="display:flex;gap:10px;flex-wrap:wrap">' +
+      '<button class="btn primary" id="pTry">Já fui aprovado</button>' +
+      '<button class="btn ghost" id="pOut">Usar outro e-mail</button></div>' +
+      (acct.err ? '<p class="fine" style="color:var(--warn)">' + esc(acct.err) + '</p>' : '');
+  }
+  function wirePending() {
+    var b1 = document.getElementById('pTry');
+    if (b1) b1.onclick = function () {
+      if (!acct.pendingPass) { acct.pending = ''; acct.err = ''; renderGate(); renderAcct(); return; }
+      acct.err = '';
+      doLogin(acct.pending, acct.pendingPass, false).then(function (ok) { if (ok) afterAuth(); });
+    };
+    var b2 = document.getElementById('pOut');
+    if (b2) b2.onclick = function () { acct.pending = ''; acct.pendingPass = ''; acct.err = ''; renderGate(); renderAcct(); };
+  }
+  function recCodeHTML() {
+    var aviso = acct.pending ? '<p class="fine" style="color:var(--warn)">Sua conta está aguardando a aprovação do administrador. Depois de aprovada, entre com e-mail e senha.</p>' : '';
+    return aviso + '<p class="sub">Guarde este código de recuperação. Ele é o único jeito de voltar à sua conta se você esquecer a senha.</p>' +
+      '<p style="font-size:23px;letter-spacing:2px;margin:8px 0;word-break:break-all"><b>' + esc(acct.code) + '</b></p>' +
+      '<p class="fine">Anote fora do aparelho, no papel ou num gerenciador de senhas. Ele não aparece de novo.</p>' +
+      '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="aCodeOk">Guardei o código</button></div>';
+  }
+  function recFormHTML() {
+    return '<p class="sub">Esqueceu a senha? Entre com o e-mail e o código de recuperação para definir uma senha nova, sem perder suas listas.</p>' +
+      '<div class="field"><label for="rEmail">E-mail</label><input id="rEmail" type="email" inputmode="email" autocapitalize="off" spellcheck="false"></div>' +
+      '<div class="field"><label for="rCode">Código de recuperação</label><input id="rCode" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></div>' +
+      '<div class="field"><label for="rPass">Senha nova</label><input id="rPass" type="password" placeholder="mínimo 6 caracteres"></div>' +
+      '<div class="field"><label for="rPass2">Repita a senha nova</label><input id="rPass2" type="password"></div>' +
+      '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="rGo">Trocar a senha</button>' +
+      '<button class="btn ghost" id="rBack">Voltar</button></div>' +
+      (acct.err ? '<p class="fine" style="color:var(--warn)">' + esc(acct.err) + '</p>' : '');
+  }
+  function wireRec(box) {
+    var $i = function (id) { return document.getElementById(id); };
+    if ($i('aCodeOk')) $i('aCodeOk').onclick = function () {
+      acct.code = ''; acct.codeFor = '';
+      renderAcct(); renderGate();
+      try { if (logged()) hideGate(); } catch (eH) {}
+    };
+    if ($i('rGo')) $i('rGo').onclick = function () {
+      doRecover($i('rEmail').value, $i('rCode').value, $i('rPass').value, $i('rPass2').value);
+    };
+    if ($i('rBack')) $i('rBack').onclick = function () { acct.mode = ''; acct.err = ''; renderAcct(); renderGate(); };
+    if ($i('gRecover')) $i('gRecover').onclick = function () { acct.mode = 'recover'; acct.err = ''; renderGate(); };
+    if ($i('aRecover')) $i('aRecover').onclick = function () { acct.mode = 'recover'; acct.err = ''; renderAcct(); };
+  }
+
+  /* 1.9.162: recuperacao com o codigo. O codigo abre a chave da conta, o app le o
+     pacote, a pessoa define a senha nova e o pacote e reencriptado com ela. */
+  function doRecover(mailIn, code, p1, p2) {
+    var mail = String(mailIn || '').trim().toLowerCase();
+    var cod = String(code || '').trim().toUpperCase();
+    if (!/^[^@\s]{1,64}@[^@\s]{1,}\.[a-z]{2,}$/.test(mail)) { acct.err = 'Digite o e-mail da conta.'; renderAcct(); renderGate(); return; }
+    if (cod.replace(/[^A-Z0-9]/g, '').length < 12) { acct.err = 'Digite o código de recuperação completo.'; renderAcct(); renderGate(); return; }
+    if (String(p1 || '').length < 6) { acct.err = 'A senha nova precisa de pelo menos 6 caracteres.'; renderAcct(); renderGate(); return; }
+    if (p1 !== p2) { acct.err = 'A senha nova e a repetição não são iguais.'; renderAcct(); renderGate(); return; }
+    if (!cryptoOK()) { acct.err = 'Este navegador não tem a criptografia necessária.'; renderAcct(); renderGate(); return; }
+    acct.busy = true; acct.err = ''; renderAcct(); renderGate();
+    var rv = null, velha = '', rt = '', rev = 0, pacote = null;
+    recVer(cod, mail).then(function (v) {
+      rv = v;
+      return api('/api/recover/begin', { auth: false, body: { email: mail, recAuth: v } });
+    }).then(function (r) {
+      rt = r.token;
+      return decJson(r.recWrap || '', rv).then(function (w) { velha = w.key; });
+    }).then(function () {
+      return api('/api/data', { token: rt });
+    }).then(function (d) {
+      rev = d.rev || 0;
+      if (!d.blob) return null;
+      return decJson(d.blob, velha).catch(function () { return null; });
+    }).then(function (p) {
+      pacote = p || { v: 3, playlists: [], profiles: [], deleted: [] };
+      return deriveKeyB64(p1, 'sinal-e2e|' + mail);
+    }).then(function (nova) {
+      return recVer(cod, mail).then(function (v2) {
+        return encJson({ key: nova }, v2).then(function (wrap2) {
+          return encJson(pacote, nova).then(function (blob) {
+            return authVerifier(p1, mail).then(function (nv) {
+              return api('/api/recover/finish', { auth: false, body: { rtoken: rt, newAuth: nv, blob: blob, rev: rev, recWrap: wrap2, device: (state.tv ? 'TV' : 'Aparelho') } })
+                .then(function (f) { return { nova: nova, f: f }; });
+            });
+          });
+        });
+      });
+    }).then(function (o) {
+      acct.user = mail; acct.token = o.f.token; acct.device = o.f.device; acct.keyB64 = o.nova;
+      acct.rev = o.f.rev || 0; acct.updatedAt = 0; acct.lastSync = Date.now(); acct.pushedHash = '';
+      acct.pulled = true; acct.admin = !!o.f.admin; acct.busy = false; acct.mode = '';
+      saveAcct();
+      renderAcct(); renderGate();
+      try { hideGate(); } catch (eG) {}
+      toast('Senha trocada. Suas listas continuam aqui.');
+      return pull(true).then(function () { return push(true); });
+    }).catch(function (e) {
+      acct.busy = false;
+      var m = String((e && e.message) || e);
+      acct.err = m === 'codigo_errado' ? 'Esse código não confere com a conta.'
+        : m === 'sem_codigo' ? 'Essa conta não tem código de recuperação. Fale com o dono do app.'
+        : m === 'pendente' ? 'Essa conta ainda está aguardando aprovação.'
+        : m === 'muitas_tentativas' ? 'Muitas tentativas. Espere 15 minutos.'
+        : m === 'sem_recuperacao' ? 'A recuperação expirou. Comece de novo.'
+        : friendlySyncErr(e);
+      renderAcct(); renderGate();
     });
   }
 
@@ -12522,7 +12772,10 @@
   function doLogout() {
     var t = acct.token;
     acct.user = ''; acct.token = ''; acct.device = ''; acct.keyB64 = ''; acct.rev = 0; acct.updatedAt = 0; acct.devices = []; acct.pulled = false;
+    acct.code = ''; acct.codeFor = ''; acct.mode = '';
     saveAcct(); renderAcct();
+    /* 1.9.162: sem conta nao fica nada aberto - volta para a tela de entrar */
+    try { if (gateNeeded()) showGate(); } catch (eLG) {}
     if (t) api('/api/logout', { method: 'POST', body: {} }).catch(function () {});
   }
 
@@ -12650,8 +12903,11 @@
   function renderAcct() {
     var box = $('aBody');
     if (!box) return;
+    if (acct.code) { box.innerHTML = recCodeHTML(); wireRec(box); return; }
+    if (acct.pending) { box.innerHTML = pendingHTML(); wirePending(); return; }
+    if (acct.mode === 'recover') { box.innerHTML = recFormHTML(); wireRec(box); return; }
     var h = '';
-    var guard = '<p class="fine" style="margin-top:10px">Guarde a senha: ela é a chave dos seus dados. Se esquecer, o que está na conta não volta (o que está neste aparelho continua aqui).</p>';
+    var guard = '<p class="fine" style="margin-top:10px">Guarde o código de recuperação que aparece ao criar a conta: com ele você volta à conta mesmo se esquecer a senha.</p>';
     if (!cryptoOK()) {
       h = '<p class="fine">Este navegador não tem o suporte de criptografia necessário para sincronizar com segurança.</p>';
     } else if (!logged() && !syncOn()) {
@@ -12667,7 +12923,8 @@
         '<input id="aPass" type="password" placeholder="mínimo 6 caracteres"></div>' +
         '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<button class="btn primary" id="aIn">Entrar</button>' +
-        '<button class="btn" id="aUp">Criar conta</button></div>' + guard +
+        '<button class="btn" id="aUp">Criar conta</button>' +
+        '<button class="btn ghost" id="aRecover">Esqueci a senha</button></div>' + guard +
         (acct.err ? '<p class="fine" style="color:var(--warn)">' + esc(acct.err) + '</p>' : '');
     } else {
       var subEl = document.querySelector('#acct .sheet > .sub');
@@ -12736,10 +12993,11 @@
     box.innerHTML = h;
     wireSync(box);
     var $i = function (id) { return document.getElementById(id); };
-    if ($i('aIn')) $i('aIn').onclick = function () { doLogin($i('aUser').value, $i('aPass').value, false); };
-    if ($i('aUp')) $i('aUp').onclick = function () { doLogin($i('aUser').value, $i('aPass').value, true); };
+    if ($i('aIn')) $i('aIn').onclick = function () { doLogin($i('aUser').value, $i('aPass').value, false).then(function (ok) { if (ok && acct.code) { renderAcct(); renderGate(); } }); };
+    if ($i('aUp')) $i('aUp').onclick = function () { doLogin($i('aUser').value, $i('aPass').value, true).then(function (ok) { if (ok && acct.code) { renderAcct(); renderGate(); } }); };
     if ($i('aSync')) $i('aSync').onclick = function () { pull(true).then(function () { return push(true); }); };
     if ($i('aOut')) $i('aOut').onclick = doLogout;
+    if ($i('aRecover')) $i('aRecover').onclick = function () { acct.mode = 'recover'; acct.err = ''; renderAcct(); };
     if ($i('aMigrOk')) $i('aMigrOk').onclick = function () { migrClear(); renderAcct(); };
     if ($i('aPwdOpen')) $i('aPwdOpen').onclick = function () { acctPwd = true; acct.err = ''; renderAcct(); };
     if ($i('aPwdNo')) $i('aPwdNo').onclick = function () { acctPwd = false; acct.err = ''; renderAcct(); };
@@ -12796,6 +13054,9 @@
   function renderGate() {
     var box = $('gBody');
     if (!box) return;
+    if (acct.code) { box.innerHTML = recCodeHTML(); wireRec(box); return; }
+    if (acct.pending) { box.innerHTML = pendingHTML(); wirePending(); return; }
+    if (acct.mode === 'recover') { box.innerHTML = recFormHTML(); wireRec(box); return; }
     var gEl = $('gate');
     var subEl = gEl ? gEl.querySelector('.gsub') : null;
     if (subEl) {
@@ -12803,7 +13064,7 @@
       subEl.textContent = 'Entre com seu e-mail e senha. Suas listas e favoritos aparecem na TV e no celular.';
     }
     var laterEl = document.getElementById('gLater');
-    if (laterEl) laterEl.hidden = !syncOn();
+    if (laterEl) laterEl.hidden = true;
     if (!syncOn()) {
       box.innerHTML = syncOffHTML('A sincronização ainda não foi ativada neste aparelho.') +
         '<div class="row" style="display:flex;gap:10px"><button class="btn primary" id="gLocal">Usar sem conta</button></div>';
@@ -12822,8 +13083,9 @@
         '<input id="gPass" type="password" placeholder="mínimo 6 caracteres"></div>' +
         '<div class="row" style="display:flex;gap:10px">' +
         '<button class="btn primary" id="gIn">Entrar</button>' +
-        '<button class="btn" id="gUp">Criar conta</button></div>' +
-        '<p class="fine" style="margin-top:10px">Guarde a senha: ela é a chave dos seus dados. Se esquecer, o que está na conta não volta (o que está neste aparelho continua aqui).</p>' +
+        '<button class="btn" id="gUp">Criar conta</button>' +
+        '<button class="btn ghost" id="gRecover">Esqueci a senha</button></div>' +
+        '<p class="fine" style="margin-top:10px">Ao criar a conta aparece um código de recuperação: guarde ele. Com o código você volta à conta mesmo se esquecer a senha.</p>' +
         (acct.err ? '<p class="fine" style="color:var(--warn);margin-top:10px">' + esc(acct.err) + '</p>' : '');
       if (state.tv) {
         h += '<div class="sep"></div>' + pairBlockHTML();
@@ -12832,14 +13094,20 @@
     box.innerHTML = h;
     var $i = function (id) { return document.getElementById(id); };
     if ($i('gIn')) $i('gIn').onclick = function () {
-      doLogin($i('gEmail').value, $i('gPass').value, false).then(function (ok) { if (ok) hideGate(); });
+      doLogin($i('gEmail').value, $i('gPass').value, false).then(function (ok) { if (ok) afterAuth(); });
     };
     if ($i('gUp')) $i('gUp').onclick = function () {
-      doLogin($i('gEmail').value, $i('gPass').value, true).then(function (ok) { if (ok) hideGate(); });
+      doLogin($i('gEmail').value, $i('gPass').value, true).then(function (ok) { if (ok) afterAuth(); });
     };
     if ($i('aStartPair')) $i('aStartPair').onclick = startPair;
+    wireRec(box);
   }
 
+  /* 1.9.162: entrou mas tem codigo de recuperacao para mostrar -> a tela do codigo aparece */
+  function afterAuth() {
+    if (acct.code) { try { showGate(); } catch (eA) {} renderAcct(); renderGate(); return; }
+    hideGate();
+  }
   function showGate() {
     var g = $('gate');
     if (!g) return;
@@ -12858,6 +13126,8 @@
     renderProfBtn();
     render();
     try { focusHomeTile(); } catch (e) {}
+    /* 1.9.162: conta resolvida (criada ou pulada) -> agora sim a escolha de perfil */
+    try { whoMaybeShow(); } catch (eWH) {}
   }
   /* 1.9.159 (decisao dele): a tela de entrar so aparece para quem ainda nao tem lista
      nenhuma neste aparelho. Quem ja usa entra direto e o login mora na Configuracao. */
@@ -12871,11 +13141,11 @@
     return false;
   }
   function gateNeeded() {
+    /* 1.9.162 (decisao dele): o app exige conta. Sem conta aprovada nao entra nada,
+       em qualquer aparelho e tambem em quem ja tinha lista aqui. */
     if (/[?&]addlist=/.test(location.search)) return false;
-    if (hasOwnList()) return false;
     if (logged() || !$('gate')) return false;
-    try { if (localStorage.getItem('sinal.gate.skip.v1') === '1') return false; } catch (e) {}
-    try { if (sessionStorage.getItem('sinal.gate.skip') === '1') return false; } catch (e) {}
+    if (!syncOn()) return false;
     return true;
   }
 
@@ -12904,12 +13174,16 @@
       var was = acct.admin;
       acct.admin = !!(r && r.admin);
       if (acct.admin !== was) { saveAcct(); renderAcct(); }
+      try { applyPinReset((r && r.pinReset) || []); } catch (ePR) {}
+      try { mergeAdminProfiles(r && r.adminProfiles, r && r.adminProfilesRev); } catch (eAP2) {}
+      try { pushProfileIndex(); } catch (ePI) {}
     }).catch(function () {});
+    setTimeout(function () { try { pushProfileIndex(); } catch (ePI2) {} }, 4000);
     pull(false);
     /* 1.9.159: de 5 em 5 minutos (o KV gratis tem limite de leitura e escrita), e
        depois de buscar, envia se algo mudou aqui. */
     setInterval(function () {
-      try { if (document.hidden) return; pull(false).then(function () { return push(); }); } catch (e) {}
+      try { if (document.hidden) return; pull(false).then(function () { return push(); }).then(function () { try { pushProfileIndex(); } catch (eP2) {} }); } catch (e) {}
     }, 300000);
   }
 
