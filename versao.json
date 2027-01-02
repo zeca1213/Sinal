@@ -1,8 +1,8 @@
 {
- "version": "1.9.204",
- "versionCode": 211,
+ "version": "1.9.206",
+ "versionCode": 213,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Busca de série: além de achar o nome da série no campo certo e agrupar um cartão por série, agora não entra mais episódio solto de outra série só porque o nome do episódio tem a palavra buscada - quando o item tem o nome da série no tvg-name, a busca olha só esse nome. Continua tudo do pacote: capas das séries rápidas, ordem pela nota do TMDB (botão Nota TMDB), busca por partes em qualquer ordem e sem acento, Voltar cai na home, 5 últimas buscas guardadas, perfil no fim da barra e instalador apagado depois de instalar.",
+ "notes": "Busca de série afinada com o padrão dos outros apps de IPTV: ela roda no catálogo de séries (um cartão por série, igual à tela de Séries) e não item por item, com limpeza dos enfeites da lista (|FR|, EN -, (Dublado), [4K]). Clicar no resultado abre a série com a ficha e os episódios. Junto vai a correção na raiz do agrupamento: item de série sem marcador de episódio agora usa o nome da série do tvg-name, então episódio não vira mais cartão próprio nem aparece solto. Continua tudo do pacote: capas das séries rápidas, ordem pela nota do TMDB (botão Nota TMDB), busca por partes em qualquer ordem e sem acento, Voltar cai na home, 5 últimas buscas guardadas, perfil no fim da barra e instalador apagado depois de instalar.",
  "size": "413 KB"
 }

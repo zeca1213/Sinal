@@ -1389,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.204';
+  window.SINAL_VER = '1.9.206';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -1873,6 +1873,19 @@
        So vale quando o MESMO codigo aparece em 2+ itens com o MESMO titulo: lista que poe
        codigo por episodio, ou o mesmo codigo em tudo, continua agrupando pelo nome. */
     var idInfo = {}, idUse = {};
+    /* 1.9.206: quantos nomes diferentes cada tvg-name cobre. tvg-name repetido em muitos
+       titulos distintos e enfeite de lista (ou nome do grupo), nao nome de serie. */
+    var tnInfo = {};
+    for (var itn = 0; itn < list.length; itn++) {
+      var citn = list[itn];
+      var tnv = String((citn && citn.tvgName) || '').trim();
+      if (!tnv) continue;
+      var tnk = normalize(tnv);
+      if (!tnk) continue;
+      var nmk = chNK(citn);
+      if (!tnInfo[tnk]) tnInfo[tnk] = { n: 0, seen: {} };
+      if (!tnInfo[tnk].seen[nmk]) { tnInfo[tnk].seen[nmk] = 1; tnInfo[tnk].n++; }
+    }
     for (var ii = 0; ii < list.length; ii++) {
       var ci = list[ii];
       var ti = String((ci && ci.tvgId) || '').trim();
@@ -1901,10 +1914,19 @@
           }
         }
       }
-      /* 1.9.58: item sem marcador cujo tvg-name se repete (familia) usa o tvg-name
-         como titulo da serie. Antes o titulo saia do nome do item e milhares de series
-         diferentes caiam no mesmo cartao. */
+      /* 1.9.206 (ele: "apareceram episodios soltos de outras series"): item de serie SEM
+         marcador tem o titulo do episodio no nome; o nome da serie esta no tvg-name. Antes
+         o titulo saia do nome do item, entao cada episodio desses virava um cartao proprio
+         - e aparecia solto tambem na busca. Agora usa o tvg-name quando ele e um nome de
+         serie de verdade (nao e marcador e nao se repete em muitos titulos diferentes). */
       var title = ep ? ep.title : (ch.famTitle ? tidyTitle(cleanName(ch.famTitle)) : cleanName(ch.name));
+      if (!ep && !ch.famTitle) {
+        var tnU = String(ch.tvgName || '').trim();
+        if (tnU && tnU.length >= 2 && !parseEpisode(tnU)) {
+          var tnNomes = tnInfo[normalize(tnU)];
+          if (tnNomes && tnNomes.n <= 3) title = tidyTitle(cleanName(tnU));
+        }
+      }
       if (title && title.length < 2 && ch.famTitle) title = tidyTitle(cleanName(ch.famTitle));
       /* rede de seguranca: se sobrou marcador de temporada no titulo, tira (ex.: "Elite S02").
          So quando o marcador tem zero a esquerda ou tem algo depois dele: "Serie S1" e o
@@ -13865,6 +13887,17 @@
      nome da serie vive no tvg-name. A 1.9.186 passou a olhar so o texto antes do marcador,
      entao esse tipo de serie sumia da busca. Agora o nome da serie vem do tvg-name quando
      ele e o nome de verdade, e e esse nome que vale para achar e para mostrar. */
+  /* 1.9.205: tira o "enfeite" que as listas poem no nome (prefixo de idioma/pais tipo
+     "|FR|" ou "EN - ", e etiquetas de qualidade). Os apps de IPTV fazem isso antes de
+     montar o catalogo - foi o que eu conferi na documentacao do Polyfin. */
+  function cleanDressing(s) {
+    var t = String(s || '');
+    t = t.replace(/^\s*\|[A-Za-z]{2,3}\|\s*/, ' ');
+    t = t.replace(/^\s*[A-Z]{2,3}\s*[-\u2013|]\s+/, ' ');
+    t = t.replace(/\s*\((?:dublado|legendado|dub|leg|hd|sd|4k|1080p|720p|fhd)\s*\)\s*$/gi, ' ');
+    t = t.replace(/\s*\[(?:4k|hd|sd|dublado|legendado|fhd)\]\s*$/gi, ' ');
+    return tidyTitle(t);
+  }
   function gsSeriesLabel(ch, sm) {
     try {
       var nm = String((ch && ch.name) || '').trim();
@@ -13888,11 +13921,31 @@
     try { gsRecAdd(raw); } catch (eGR1) {}
     var out = { live: [], movie: [], series: [] }, seen = {};
     var src = state.channels || [];
+    /* 1.9.205 (ele: "veja se os outros apps ajudam a afinar a busca"): os apps de IPTV
+       montam um CATALOGO de series e buscam nele, nao item por item. A aba Series sai do
+       indice de series que o app ja tem, entao o resultado e o mesmo cartao da tela de
+       Series: um por serie, sem episodio solto e sem nome de episodio entrar na conta. */
+    var siCat = state.seriesIndex || [];
+    if (siCat.length) {
+      for (var ic = 0; ic < siCat.length && out.series.length < 14; ic++) {
+        var sIt = siCat[ic];
+        var sT = cleanDressing(String((sIt && sIt.title) || ''));
+        if (!sT) continue;
+        if (!gsWordsHit(normalize(sT), q)) continue;
+        var dkS = 'series|' + normalize(sT);
+        if (seen[dkS]) continue;
+        seen[dkS] = 1;
+        out.series.push({ __gsSerie: String(sIt.title || sT), title: sT, name: sT, _gsLbl: sT });
+      }
+    }
     for (var i = 0; i < src.length; i++) {
       var ch = src[i];
       if (!ch || !ch.url) continue;
       try { if (state.hideBlocked && isBlockedByPage(ch.url)) continue; } catch (eGS1) {}
       try { if (adultHidden(ch)) continue; } catch (eGS2) {}
+      var kItem = gsKindOf(ch);
+      /* serie ja vem do catalogo (acima); aqui ficam so TV e filmes */
+      if (siCat.length && kItem === 'series') continue;
       /* 1.9.186 (ele: "a busca ta indo pra dentro dos episodios e buscando pelo nome; eu
          preciso que ela busque apenas o titulo da serie"): em item de serie a busca olha
          SO o titulo da serie - nome de episodio nao entra mais. */
@@ -13978,6 +14031,31 @@
       try { state.visible = [ch]; state.playList = [ch]; state.playIndex = 0; setPFull(true); playAt(0); return; } catch (eGSP1) {}
     }
     if (k === 'movie') { try { openDetail(ch); return; } catch (eGSP2) {} }
+    /* 1.9.205: resultado de serie vindo do catalogo abre a serie como na tela de Series */
+    if (k === 'series' && ch && ch.__gsSerie) {
+      var srS = null;
+      try { srS = seriesWithEps(normalize(ch.__gsSerie)); } catch (eGSP6) { srS = null; }
+      if (srS) {
+        state.view = 'grid';
+        state.mode = 'series';
+        state.tab = 'series';
+        state.bCat = 0;
+        state.bSel = 0;
+        state.bShown = 60;
+        state.bSeriesOpen = srS;
+        state.bSeasonSel = null;
+        state.bPin = null;
+        state.bQuery = '';
+        try { stopPreviewVideo(); } catch (eGSP7) {}
+        try { stopTrailer(); } catch (eGSP8) {}
+        try { render(); } catch (eGSP9) {}
+        setTimeout(function () {
+          var fS = document.querySelector('#grid .brow.on') || document.querySelector('#grid .brow');
+          if (fS) { try { fS.focus(); } catch (eGSP10) {} }
+        }, 40);
+        return;
+      }
+    }
     try {
       state.mode = k;
       state.bQuery = String(ch.title || ch.name || '');
