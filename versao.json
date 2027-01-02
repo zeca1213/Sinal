@@ -1,8 +1,8 @@
 {
- "version": "1.9.167",
- "versionCode": 176,
+ "version": "1.9.168",
+ "versionCode": 177,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "A tela de entrar voltou a funcionar: o aviso de versao nova agora aparece como uma linha dentro da propria tela de entrar, com o botao Atualizar, e nao rouba mais a selecao do controle. Atualizacao obrigatoria, quando houver, aparece na frente de tudo.",
+ "notes": "Troca de conta mais segura: ao entrar com outra conta neste aparelho, os perfis e as senhas de perfil da conta anterior sao apagados na hora, e o app nunca envia nem aceita perfil de outra conta.",
  "size": "409 KB"
 }

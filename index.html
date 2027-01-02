@@ -1339,7 +1339,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.167';
+  window.SINAL_VER = '1.9.168';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -12396,6 +12396,7 @@
   function buildPayload() {
     return {
       v: 3,
+      acct: acct.user || '',
       updatedAt: Date.now(),
       playlists: state.playlists.filter(function (pl) { return !pl.builtin && !!pl.url; }).map(function (pl) {
         return { id: pl.id, name: pl.name, url: pl.url || '', updatedAt: pl.updatedAt || 0 };
@@ -12433,6 +12434,12 @@
   function mergePayload(p) {
     var info = { lists: 0, profs: 0, favs: 0 };
     if (!p || !p.v) return info;
+    /* 1.9.168: pacote de outra conta nunca entra (era por aqui que o perfil com a senha
+       de uma conta aparecia na conta seguinte). Pacote antigo sem marca continua valendo. */
+    if (p.acct && acct.user && p.acct !== acct.user) {
+      try { diag('pacote:outra_conta', String(p.acct).slice(0, 40)); } catch (eAC) {}
+      return info;
+    }
     var tomb = {};
     function addTomb(d) {
       if (!d || !d.id) return;
@@ -12561,6 +12568,9 @@
 
   function push(force) {
     if (!logged() || !acct.pulled) return Promise.resolve(false);
+    /* 1.9.168: troca de conta sem reiniciar = nao envia nada (os perfis da conta anterior
+       iriam junto, com a senha do perfil). */
+    if (acct.blockPush) { try { diag('envio:travado', 'troca de conta'); } catch (eBP) {} return Promise.resolve(false); }
     var p = buildPayload();
     var h = pinHash(JSON.stringify(p, function (k, v) { return k === 'updatedAt' ? undefined : v; }));
     if (!force && acct.pushedHash && acct.pushedHash === h) return Promise.resolve(false);
@@ -12660,12 +12670,17 @@
       if (lastAcct && lastAcct !== r.user) {
         /* outra conta neste aparelho: apaga o que ficou da anterior e recomeca limpo,
            senao a lista/perfil antigos iriam junto no primeiro envio */
+        /* 1.9.168: apaga AGORA, sem depender do reinicio do app. Se o reinicio nao
+           acontecer, a trava de envio (acct.blockPush) impede que os perfis da conta
+           anterior, com a senha do perfil, subam para a conta nova. */
+        try { wipeLocalData(); } catch (eW5) {}
         try { localStorage.setItem('sinal.wipe.pending', '1'); } catch (eW4) {}
         try { localStorage.setItem(K_LASTACCT, r.user); } catch (eLA3) {}
         return deriveKeyB64(p, 'sinal-e2e|' + r.user).then(function (k) {
           acct.user = r.user; acct.token = r.token; acct.device = r.device; acct.keyB64 = k;
           acct.admin = !!r.admin; acct.rev = 0; acct.updatedAt = 0; acct.lastSync = Date.now(); acct.pushedHash = '';
           acct.pending = ''; acct.pendingPass = '';
+          acct.blockPush = true;
           saveAcct();
           setTimeout(function () { try { location.reload(); } catch (eR2) {} }, 120);
           return true;
