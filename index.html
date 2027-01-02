@@ -1339,7 +1339,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.168';
+  window.SINAL_VER = '1.9.169';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -11656,6 +11656,10 @@
   }
 
   var pAvPick = 'kid';
+  /* 1.9.169: no controle a caixa de texto nao entra na navegacao (o teclado do aparelho
+     so abre quando a pessoa pede), entao o nome do perfil ganha um botao "digitar".
+     O nome digitado tambem sobrevive a troca de bonequinho, que redesenha a tela. */
+  var pNewName = '';
   function renderProfiles() {
     var box = $('pBody');
     if (!box) return;
@@ -11678,7 +11682,10 @@
         '</div>';
     }).join('') + '</div>';
     h += '<div class="field"><label for="pNew">Novo perfil</label>' +
-      '<input id="pNew" maxlength="18" placeholder="Ex.: Ana, Quarto, Crianças"></div>';
+      (state.tv ? '<div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">' +
+        '<button class="btn" id="pNewBtn">digitar o nome</button>' +
+        '<span class="fine" id="pNewVal" style="margin:0">' + esc(pNewName || 'sem nome') + '</span></div>' : '') +
+      '<input id="pNew" maxlength="18" class="tvin" placeholder="Ex.: Ana, Quarto, Crianças" value="' + esc(pNewName) + '"' + (state.tv ? ' hidden' : '') + '></div>';
     h += '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px">' +
       AVS.map(function (k) {
         return '<button class="btn' + (k === pAvPick ? ' primary' : '') + '" data-avpick="' + k + '">' +
@@ -11690,9 +11697,33 @@
       'O perfil infantil entra sem senha; para sair dele o app pede a senha do Adm.</p>';
     box.innerHTML = h;
     var $i = function (id) { return document.getElementById(id); };
+    var pNewIn = $i('pNew');
+    function pNewSync() {
+      if (pNewIn) pNewName = pNewIn.value;
+      var v = $i('pNewVal');
+      if (v) v.textContent = String(pNewName || '').trim() || 'sem nome';
+    }
+    if (pNewIn) {
+      pNewIn.addEventListener('input', pNewSync);
+      pNewIn.addEventListener('change', pNewSync);
+    }
+    if ($i('pNewBtn')) $i('pNewBtn').onclick = function () {
+      if (!pNewIn) return;
+      pNewIn.hidden = false;
+      try { pNewIn.focus(); } catch (ePB1) {}
+      try { pNewIn.setSelectionRange(pNewIn.value.length, pNewIn.value.length); } catch (ePB2) {}
+      /* o WebView dele as vezes precisa de um segundo empurrao para o teclado abrir */
+      setTimeout(function () {
+        try { pNewIn.focus(); } catch (ePB3) {}
+        try { pNewIn.setSelectionRange(pNewIn.value.length, pNewIn.value.length); } catch (ePB4) {}
+      }, 80);
+    };
     if ($i('pAdd')) $i('pAdd').onclick = function () {
-      addProfile($i('pNew').value, pAvPick);
-      $i('pNew').value = '';
+      pNewSync();
+      addProfile(String(pNewName || '').trim(), pAvPick);
+      pNewName = '';
+      if (pNewIn) pNewIn.value = '';
+      var v2 = $i('pNewVal'); if (v2) v2.textContent = 'sem nome';
     };
     box.querySelectorAll('[data-avpick]').forEach(function (b) {
       b.onclick = function () { pAvPick = b.getAttribute('data-avpick'); renderProfiles(); };

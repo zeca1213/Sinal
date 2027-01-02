@@ -1,8 +1,8 @@
 {
- "version": "1.9.168",
- "versionCode": 177,
+ "version": "1.9.169",
+ "versionCode": 178,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Troca de conta mais segura: ao entrar com outra conta neste aparelho, os perfis e as senhas de perfil da conta anterior sao apagados na hora, e o app nunca envia nem aceita perfil de outra conta.",
+ "notes": "Criar perfil no controle: o campo do nome ganhou o botao \"digitar o nome\", que abre a caixa de texto e o teclado. O nome digitado nao se perde mais ao escolher o bonequinho.",
  "size": "409 KB"
 }
