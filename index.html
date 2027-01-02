@@ -237,6 +237,13 @@
      ATRAS da tela de perfis, porque as duas tinham o mesmo z-index e a de
      perfis vinha depois no HTML). */
   #pin{z-index:150}
+  /* 1.9.167: o aviso de atualizacao ficava ATRAS da tela de entrar (modal 70 x tela 95):
+     a pessoa nao via o aviso e o controle andava dentro dele, sem conseguir usar o formulario. */
+  #upd{z-index:120}
+  .gupd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px;
+    padding:4px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);
+    font-size:12.5px;color:var(--ink-2)}
+  .gupd .btn{height:30px;font-size:13px;padding:0 12px;border-radius:8px}
   #sec{z-index:145}
   /* 1.9.158: a janela de erro tem que ficar na frente de tudo, inclusive do "Suas
      listas" (#modal), que vem depois no HTML e cobria o aviso de erro do QR. */
@@ -1332,7 +1339,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.166';
+  window.SINAL_VER = '1.9.167';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -3188,6 +3195,9 @@
      "minVersion" maior que a versao instalada, o aviso nao pode ser dispensado e o
      app fica bloqueado ate instalar. */
   var UPD_MAND = false;
+  /* 1.9.167: aviso de atualizacao mostrado como linha na propria tela de entrar
+     (sem abrir a janela por cima e sem roubar o foco do formulario). */
+  var GATE_UPD = null;
   function updVerNum(v) {
     var m = String(v || '').match(/(\d+)\.(\d+)\.(\d+)/);
     if (!m) return 0;
@@ -3210,7 +3220,12 @@
       try { localStorage.setItem(updSkipKey(), String(UPD_INFO.version)); } catch (e) {}
     }
     try { diag('upd:fecha', remember ? 'agora nao ' + (UPD_INFO || {}).version : 'fechou'); } catch (e2) {}
-    var f = document.querySelector('#grid .bsearch') || document.querySelector('#tiles .tile') || document.getElementById('barSearch');
+    var f = null;
+    /* 1.9.167: com a tela de entrar na frente o foco tem que voltar para o formulario dela */
+    try {
+      if ($('gate') && !$('gate').hidden) f = document.getElementById('gEmail') || document.getElementById('gIn');
+    } catch (eG3) {}
+    if (!f) f = document.querySelector('#grid .bsearch') || document.querySelector('#tiles .tile') || document.getElementById('barSearch');
     if (f) { try { f.focus(); } catch (e3) {} }
   }
   function updOpen(info, obrig) {
@@ -3269,7 +3284,13 @@
       var obrig = !!(minV && tem < minV);
       try { diag('upd:checa', 'aqui ' + window.SINAL_VER + ' · site ' + j.version + (obrig ? ' · obrigatoria' : '')); } catch (e0) {}
       if (obrig) { updOpen(j, true); return; }
-      if (novo > tem && !updSkipped(j.version)) updOpen(j, false);
+      if (novo > tem && !updSkipped(j.version)) {
+        /* 1.9.167: na tela de entrar o aviso vai como linha visivel da propria tela
+           (antes abria escondido atras dela e ainda tomava o foco do controle). */
+        var gU = $('gate');
+        if (gU && !gU.hidden) { GATE_UPD = j; try { renderGate(); } catch (eGU) {} return; }
+        updOpen(j, false);
+      }
     }).catch(function (e) {
       try { diag('upd:erro', String((e && e.message) || e).slice(0, 60)); } catch (e1) {}
     });
@@ -13227,9 +13248,17 @@
       };
     });
   }
+  function gateUpdHTML() {
+    if (!GATE_UPD) return '';
+    var v = GATE_UPD.version || '';
+    return '<div class="gupd" id="gUpd"><span>Versão ' + esc(v) + ' disponível (a sua é ' + esc(window.SINAL_VER || '?') + ')</span>' +
+      '<button class="btn" id="gUpdGo">Atualizar</button>' +
+      '<button class="btn ghost" id="gUpdNo">Agora não</button></div>';
+  }
   function renderGate() {
     var box = $('gBody');
     if (!box) return;
+    var updH = gateUpdHTML();
     if (acct.code) { box.innerHTML = recCodeHTML(); wireRec(box); return; }
     if (acct.pending) { box.innerHTML = pendingHTML(); wirePending(); return; }
     if (acct.mode === 'recover') { box.innerHTML = recFormHTML(); wireRec(box); return; }
@@ -13242,7 +13271,7 @@
     var laterEl = document.getElementById('gLater');
     if (laterEl) laterEl.hidden = true;
     if (!syncOn()) {
-      box.innerHTML = syncOffHTML('A sincronização ainda não foi ativada neste aparelho.') +
+      box.innerHTML = updH + syncOffHTML('A sincronização ainda não foi ativada neste aparelho.') +
         '<div class="row" style="display:flex;gap:10px"><button class="btn primary" id="gLocal">Usar sem conta</button></div>';
       var gl = document.getElementById('gLocal');
       if (gl) gl.onclick = function () { hideGate(); };
@@ -13253,6 +13282,7 @@
     if (!cryptoOK()) {
       h = '<p class="fine">Este navegador não tem o suporte de criptografia necessário.</p>';
     } else {
+      h = updH + h;
       h += '<div class="field"><label for="gEmail">E-mail</label>' +
         '<input id="gEmail" type="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="voce@email.com"></div>' +
         '<div class="field"><label for="gPass">Senha</label>' +
@@ -13261,7 +13291,7 @@
         '<button class="btn primary" id="gIn">Entrar</button>' +
         '<button class="btn" id="gUp">Criar conta</button>' +
         '<button class="btn ghost" id="gRecover">Esqueci a senha</button></div>' +
-        '<p class="fine" style="margin-top:10px">Ao criar a conta aparece um código de recuperação: guarde ele. Com o código você volta à conta mesmo se esquecer a senha.</p>' +
+        (updH ? '' : '<p class="fine" style="margin-top:10px">Ao criar a conta aparece um código de recuperação: guarde ele. Com o código você volta à conta mesmo se esquecer a senha.</p>') +
         (acct.err ? '<p class="fine" style="color:var(--warn);margin-top:10px">' + esc(acct.err) + '</p>' : '');
       /* 1.9.165: na TV o QR fica AO LADO do formulario, num bloco compacto que cabe na
          tela (antes ele empurrava a altura e saia do quadro). */
@@ -13274,6 +13304,13 @@
     }
     box.innerHTML = h;
     var $i = function (id) { return document.getElementById(id); };
+    if ($i('gUpdGo')) $i('gUpdGo').onclick = function () { try { UPD_INFO = GATE_UPD; updGo(); } catch (eGU1) {} };
+    if ($i('gUpdNo')) $i('gUpdNo').onclick = function () {
+      try { if (GATE_UPD && GATE_UPD.version) localStorage.setItem(updSkipKey(), String(GATE_UPD.version)); } catch (eGU2) {}
+      GATE_UPD = null;
+      try { renderGate(); } catch (eGU3) {}
+      try { var e1 = document.getElementById('gEmail'); if (e1) e1.focus(); } catch (eGU4) {}
+    };
     if ($i('gIn')) $i('gIn').onclick = function () {
       doLogin($i('gEmail').value, $i('gPass').value, false).then(function (ok) { if (ok) afterAuth(); });
     };

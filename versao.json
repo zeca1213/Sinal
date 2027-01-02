@@ -1,8 +1,8 @@
 {
- "version": "1.9.166",
- "versionCode": 175,
+ "version": "1.9.167",
+ "versionCode": 176,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "No celular, a pagina que conecta a TV agora tem as tres opcoes: entrar, criar conta e esqueci a senha. O que voce faz no celular a TV segue na hora: conta criada, senha recuperada ou login feito no celular ja entram na TV, e se a conta ficar esperando aprovacao a TV avisa e entra sozinha quando liberar.",
+ "notes": "A tela de entrar voltou a funcionar: o aviso de versao nova agora aparece como uma linha dentro da propria tela de entrar, com o botao Atualizar, e nao rouba mais a selecao do controle. Atualizacao obrigatoria, quando houver, aparece na frente de tudo.",
  "size": "409 KB"
 }
