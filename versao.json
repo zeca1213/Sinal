@@ -1,8 +1,8 @@
 {
- "version": "1.9.220",
- "versionCode": 227,
+ "version": "1.9.221",
+ "versionCode": 228,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Series: clique numa serie dos resultados agora abre a serie certa e o Voltar devolve a busca (a 1.9.218 tinha adiado o indice e, com a lista grande, a busca caia na varredura lenta e o clique acabava na lista de todas). Capas: a capa buscada nao se perdia mais quando a tela se redesenha, e as capas que ficavam sem abrir por causa do carregamento adiado agora entram na hora - as da tela primeiro, as de baixo quando voce desce. Fila de capas mais rapida (40 por vez, 8 na busca, teto do TMDB de 90 para 240 por minuto). Diagnostico: o quadro Tempos agora mostra busca:serie, busca:indice, capa:sem e capa:cartoes. Continua tudo do pacote: busca sem engasgo, abertura leve, capas das series, nota do TMDB, ultimas buscas por perfil e \"resetar senha do perfil\".",
+ "notes": "Clique numa serie dos resultados: agora abre a serie certa mesmo quando o titulo do catalogo e o da lista estao escritos de jeitos diferentes (era o caso do \"Harry Quer Casar\" - o cartao vinha sem episodios e o app caia na lista de todas). O clique usa os episodios do proprio cartao e, se nao houver, compara o titulo de forma solta nas series da lista. O quadro Tempos passa a dizer qual caminho funcionou (ok eps / ok lista / sem eps). Tambem: a fila de capas espera 450 ms de silencio depois de rolar ou apertar, pra nao competir com o movimento na tela inicial. Continua tudo do pacote: capas que entram na hora, busca fluida, abertura leve, nota do TMDB e \"resetar senha do perfil\".",
  "size": "413 KB"
 }

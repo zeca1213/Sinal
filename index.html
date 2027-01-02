@@ -1389,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.220';
+  window.SINAL_VER = '1.9.221';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -2523,8 +2523,19 @@
      limite era 8 capas por desenho - tela cheia de serie ficava quase toda sem capa e
      nada continuava depois. Agora enche ate 30 por passada e, se sobrar cartao, chama de
      novo em pedacos (sem travar o aparelho). */
+  /* 1.9.221 (ele: "levissimo engasgo na tela inicial ao deslizar entre serie/tv/filmes e
+     descer"): enquanto ele esta mexendo (rolando ou apertando), a fila de capas espera.
+     O trabalho de fundo era o que dava a sensacao de app pesado no meio do movimento. */
+  var UI_MEXEU = 0;
+  try {
+    var marcaMexeu = function () { UI_MEXEU = Date.now(); };
+    document.addEventListener('scroll', marcaMexeu, true);
+    document.addEventListener('keydown', marcaMexeu, true);
+    document.addEventListener('pointerdown', marcaMexeu, true);
+  } catch (eUM0) {}
   function artFill() {
     try {
+      if (UI_MEXEU && (Date.now() - UI_MEXEU) < 450) { setTimeout(function () { try { artFill(); } catch (eAFw) {} }, 300); return; }
       try { vodMetaStore(); } catch (eAF9) {}
       try { capaPatch(); } catch (eAFp) {}
       /* 1.9.196: rede de seguranca - se algum pedido nunca responder, o contador nao
@@ -14261,8 +14272,33 @@
       try { state.visible = [ch]; state.playList = [ch]; state.playIndex = 0; setPFull(true); playAt(0); return; } catch (eGSP1) {}
     }
     if (k === 'movie') { try { openDetail(ch); return; } catch (eGSP2) {} }
-    /* 1.9.205: resultado de serie vindo do catalogo abre a serie como na tela de Series */
+    /* 1.9.221 (ele: "cliquei em 3 series, todas abriram em tudo"): caminho curto e sem
+       varredura - se o item do catalogo ja tem os episodios, desenha a serie com ele na
+       hora. Se nao tem, procura a MESMA serie na lista montada (state.series, alguns
+       milhares, rapido) antes de qualquer varredura dos 41 mil itens. */
     if (k === 'series' && ch && ch.__gsSerie) {
+      var lblS = String(ch.__gsSerie || ch._gsLbl || '');
+      var srS = ch.__gsSr || null;
+      try {
+        if (srS && srS.episodes && srS.episodes.length) {
+          diag('busca:serie', 'ok eps: ' + lblS.slice(0, 40));
+          if (gsSerieOpen(srS)) return;
+        }
+        var kS = normalize(lblS), altS = null, sArr = state.series || [];
+        for (var iS = 0; iS < sArr.length; iS++) {
+          var cS = sArr[iS];
+          if (!cS || !cS.episodes || !cS.episodes.length) continue;
+          if (normalize(cS.title) === kS) { altS = cS; break; }
+          /* 1.9.221: o catalogo da API e a lista escrevem o titulo de jeitos diferentes
+             ("Harry Quer Casar" x "Harry Quer Casar (2023)") - compara tambem sem artigos. */
+          try { if (!altS && sameTitle(cS.title, lblS)) altS = cS; } catch (eST1) {}
+        }
+        if (altS) {
+          diag('busca:serie', 'ok lista: ' + lblS.slice(0, 40));
+          if (gsSerieOpen(altS)) return;
+        }
+        diag('busca:serie', 'sem eps: ' + lblS.slice(0, 40) + ' (series=' + sArr.length + ')');
+      } catch (eGSP0) {}
       if (gsOpenSerie(ch.__gsSerie, ch.__gsSr)) return;
     }
     try {
@@ -14333,6 +14369,7 @@
         var e0 = si[i0];
         if (!e0 || !e0.episodes || !e0.episodes.length) continue;
         if (normalize(e0.title) === want) { if (gsSerieOpen(e0)) return true; }
+        else { try { if (sameTitle(e0.title, title)) { if (gsSerieOpen(e0)) return true; } } catch (eST2) {} }
       }
     } catch (eGSOA) {}
     try { var sr0 = seriesWithEps(want); if (sr0 && gsSerieOpen(sr0)) return true; } catch (eGSO5) {}
