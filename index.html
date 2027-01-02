@@ -515,10 +515,29 @@
   body.addmode .bar, body.addmode .wrap{display:none}
   body.addmode .modal{background:#080a10}
   body.addmode .modal .sheet{max-width:460px;margin:auto}
-  body.tv .gate .gbox{max-width:620px}
-  body.tv .gate .gbrand{font-size:30px}
-  body.tv .gate .gsub{font-size:17px}
-  body.tv .gate .field input{height:58px;font-size:19px}
+  /* 1.9.165 (defeito que ele viu na TV: o QR saia da tela e o foco nao andava):
+     na TV a tela de entrar fica compacta, com o QR ao lado do formulario, e com
+     rolagem a partir do topo para nada ficar cortado. */
+  body.tv .gate{align-items:flex-start;overflow:auto;padding:12px 16px}
+  body.tv .gate .gbox{max-width:1000px}
+  body.tv .gate .gbrand{font-size:22px;margin-bottom:2px}
+  body.tv .gate .gbrand svg{width:22px;height:22px}
+  body.tv .gate .gsub{font-size:14px;margin:0 0 8px}
+  body.tv .gate .field{margin-bottom:8px}
+  body.tv .gate .field input{height:44px;font-size:17px;margin-top:3px}
+  body.tv .gate .field label{font-size:11px}
+  body.tv .gate .btn{height:42px;font-size:15px;border-radius:11px}
+  body.tv .gate .glater{display:none}
+  body.tv .gate .sep{display:none}
+  body.tv .gate .row{flex-wrap:wrap;gap:8px}
+  body.tv .gate .row .btn{padding:0 14px}
+  body.tv .gcols{display:flex;gap:18px;align-items:flex-start;flex-wrap:nowrap;width:100%;max-width:100%}
+  body.tv .gcols .gform{flex:1 1 auto;min-width:0}
+  body.tv .gcols .gqr{flex:0 0 172px;text-align:center;min-width:0}
+  body.tv .gcols .gqr svg{width:146px;height:146px;display:block;margin:0 auto}
+  body.tv .gcols .gqr .qrbox{padding:6px;margin:0;border:0;background:none;gap:0}
+  body.tv .gqrcode{font-size:22px;letter-spacing:5px;margin:2px 0}
+  body.tv .gqrhint{font-size:12px;color:var(--ink-3);margin:4px 0 0;word-break:break-all}
 
   /* ---------- inicio da TV: abas, continuar ---------- */
   body.tv{display:block;font-size:18px}
@@ -1313,7 +1332,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.164';
+  window.SINAL_VER = '1.9.165';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -3778,6 +3797,21 @@
       if (best.scrollIntoView) best.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       return true;
     }
+    /* 1.9.165 (defeito que ele viu: "nao sai de entrar"): na tela de entrar, se a seta
+       nao achar nada naquela direcao, ela anda para o proximo item na ordem da tela.
+       Assim nenhuma seta fica presa, mesmo com tudo numa linha so. */
+    try {
+      if ($('gate') && !$('gate').hidden && items.length > 1) {
+        var i0 = items.indexOf(cur);
+        var passo = (dir[0] < 0 || dir[1] < 0) ? -1 : 1;
+        var nx = items[(i0 + passo + items.length) % items.length];
+        if (nx && nx !== cur) {
+          nx.focus();
+          if (nx.scrollIntoView) nx.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          return true;
+        }
+      }
+    } catch (eGV) {}
     return false;
   }
 
@@ -13222,16 +13256,13 @@
         '<button class="btn ghost" id="gRecover">Esqueci a senha</button></div>' +
         '<p class="fine" style="margin-top:10px">Ao criar a conta aparece um código de recuperação: guarde ele. Com o código você volta à conta mesmo se esquecer a senha.</p>' +
         (acct.err ? '<p class="fine" style="color:var(--warn);margin-top:10px">' + esc(acct.err) + '</p>' : '');
-      /* 1.9.164 (pedido dele): QR para entrar pela TV sem digitar no controle. Quem
-         escaneia cai na pagina /tv do rele, digita e-mail e senha no celular e a TV entra. */
+      /* 1.9.165: na TV o QR fica AO LADO do formulario, num bloco compacto que cabe na
+         tela (antes ele empurrava a altura e saia do quadro). */
       if (state.tv) {
-        h += '<div class="sep"></div><p class="sub">No celular: aponte a câmera para o código e entre por lá. A TV entra sozinha.</p>' +
-          '<div class="row" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">' +
-          '<div id="gPairQr" class="qrbox" style="padding:10px;margin:0"></div>' +
-          '<div><p class="fine">ou abra no celular</p>' +
-          '<p class="fine" style="word-break:break-all"><b>' + esc(srv().replace(/^https?:\/\//, '') + '/tv') + '</b></p>' +
-          '<p class="fine">e digite o código</p>' +
-          '<p style="font-size:26px;letter-spacing:6px;margin:2px 0"><b id="gPairCode">······</b></p></div></div>';
+        h = '<div class="gcols"><div class="gform">' + h + '</div>' +
+          '<div class="gqr"><p class="gqrhint" style="margin:0 0 4px">ou entre pelo celular</p>' +
+          '<div id="gPairQr" class="qrbox"></div>' +
+          '<p class="gqrcode"><b id="gPairCode">······</b></p></div></div>';
       }
     }
     box.innerHTML = h;
@@ -13308,7 +13339,8 @@
     renderGate();
     if (state.tv) setTimeout(function () {
       var b = $('gLocal') || $('gIn') || $('gLater') || g.querySelector('button');
-      if (b) { try { b.focus(); } catch (e) {} }
+      if (b) { try { b.focus(); b.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+      try { g.scrollTop = 0; } catch (eS0) {}
     }, 60);
   }
   function hideGate() {

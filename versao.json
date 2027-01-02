@@ -1,8 +1,8 @@
 {
- "version": "1.9.164",
- "versionCode": 173,
+ "version": "1.9.165",
+ "versionCode": 174,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "QR code na tela de entrar: o celular abre pelo QR, digita e-mail e senha e a TV entra sozinha. Cadastro com e-mail temporario e recusado com aviso. Saida da tela de lista vazia sem a lista de exemplo. Confirmacao unica ao sair da conta. Cadastro aprovado entra sozinho, sem tocar em nada. Sair da conta apaga os dados daquela conta no aparelho. Entrar em perfil sempre pede a senha.",
+ "notes": "Tela de entrar arrumada para a TV: tudo numa tela so, sem rolar, com o QR do lado direito e e-mail/senha/botoes do lado esquerdo. A selecao do controle nao fica mais presa no Entrar.",
  "size": "409 KB"
 }
