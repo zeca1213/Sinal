@@ -1389,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.218';
+  window.SINAL_VER = '1.9.220';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -2409,6 +2409,97 @@
     return '';
   }
   var ART_FILL_BUSY = 0;
+  /* 1.9.219: conta quantos titulos ficaram sem capa, para o diagnostico nao inundar */
+  var CAPA_SEM_N = 0;
+  /* 1.9.220: a capa era escrita no cartao que foi capturado na hora do pedido. Quando a tela
+     se redesenha no meio (indice de series, troca de categoria, nova busca), aquele cartao ja
+     nao esta na tela e a capa ficava pronta no cache sem aparecer - ele tinha que sair e voltar
+     na busca para as capas entrarem. Agora quem escreve e capaPatch(): ela procura o cartao
+     VIVO pelo titulo (na grade e na busca) e poe a capa nele. */
+  var CAPA_PATCH_T = 0;
+  function capaPatch() {
+    if (CAPA_PATCH_T) return;
+    CAPA_PATCH_T = setTimeout(function () {
+      CAPA_PATCH_T = 0;
+      try { capaPatchNow(); } catch (eCP0) {}
+    }, 180);
+  }
+  var CAPA_IO = null;
+  function capaWatch(img) {
+    try {
+      if (!img || img.loading !== 'lazy') return;
+      if (!window.IntersectionObserver) { img.loading = 'eager'; return; }
+      if (!CAPA_IO) CAPA_IO = new IntersectionObserver(function (ents) {
+        for (var i = 0; i < ents.length; i++) {
+          if (!ents[i].isIntersecting) continue;
+          var im = ents[i].target;
+          try { CAPA_IO.unobserve(im); } catch (eW0) {}
+          try {
+            im.loading = 'eager';
+            var ss = im.getAttribute('src');
+            if (ss) im.setAttribute('src', ss);
+          } catch (eW1) {}
+        }
+      }, { rootMargin: '400px' });
+      CAPA_IO.observe(img);
+    } catch (eW) {}
+  }
+  function capaImg(url, idx) {
+    var img = document.createElement('img');
+    img.src = url;
+    img.alt = '';
+    /* 1.9.220 (ele: "as capas de serie demoram mais, e tem capa que nao abre"): com
+       loading="lazy" o WebView dele segurava as capas de baixo e elas nunca baixavam -
+       medi 33 de 59 carregadas, e todas as 59 carregaram quando virei para eager. As
+       primeiras (as que aparecem na tela) vao sempre eager; as de baixo seguem lazy. */
+    img.loading = ((idx || 0) < 12) ? 'eager' : 'lazy';
+    img.decoding = 'async';
+    try { img.referrerPolicy = 'no-referrer'; } catch (eCI0) {}
+    img.onerror = function () {
+      try {
+        if (covRelayFix(img)) return;
+        img.style.display = 'none';
+        var b = img.parentNode && img.parentNode.querySelector('.bph');
+        if (b) b.style.display = 'block';
+      } catch (eCI1) {}
+    };
+    return img;
+  }
+  function capaPatchNow() {
+    var g = document.getElementById('grid');
+    if (g) {
+      var cards = g.querySelectorAll('.bposter[data-bch]');
+      for (var i = 0; i < cards.length; i++) {
+        var box = cards[i].querySelector('.bposterimg');
+        if (!box || box.querySelector('img')) continue;
+        var ch = null;
+        try { ch = browseList().list[+cards[i].getAttribute('data-bch')]; } catch (eCP1) { ch = null; }
+        if (!ch || ch.logo) continue;
+        var m = VOD_META[normalize(String(ch.title || ch.name || ''))];
+        if (!m || !m.art) continue;
+        var bph = box.querySelector('.bph');
+        if (bph) bph.style.display = 'none';
+        var imC = capaImg(m.art, i);
+        box.insertBefore(imC, box.firstChild);
+        capaWatch(imC);
+      }
+    }
+    var gs = document.getElementById('gsRes');
+    if (gs) {
+      var alc = gs.querySelectorAll('[data-gsart]');
+      for (var j = 0; j < alc.length; j++) {
+        var bx = alc[j].querySelector('.gsimg');
+        if (!bx || bx.querySelector('img')) continue;
+        var mm = VOD_META[normalize(alc[j].getAttribute('data-gsart') || '')];
+        if (!mm || !mm.art) continue;
+        var ph = bx.querySelector('.bph');
+        if (ph) ph.style.display = 'none';
+        var imS = capaImg(mm.art, j < 12 ? j : 99);
+        bx.insertBefore(imS, bx.firstChild);
+        capaWatch(imS);
+      }
+    }
+  }
   var ART_FILL_AGENDA = 0;
   var ART_FILL_T0 = 0;
   /* 1.9.195: o rele tem limite de consultas por minuto e, quando estourava, o TMDB
@@ -2417,7 +2508,7 @@
   function tmdbBudget() {
     var now = Date.now();
     while (TMDB_WIN.length && now - TMDB_WIN[0] > 60000) TMDB_WIN.shift();
-    if (TMDB_WIN.length >= 90) return false;
+    if (TMDB_WIN.length >= 240) return false;
     TMDB_WIN.push(now);
     return true;
   }
@@ -2435,9 +2526,10 @@
   function artFill() {
     try {
       try { vodMetaStore(); } catch (eAF9) {}
+      try { capaPatch(); } catch (eAFp) {}
       /* 1.9.196: rede de seguranca - se algum pedido nunca responder, o contador nao
          pode travar a fila para sempre (era o que deixava a tela parada em 6 capas). */
-      if (ART_FILL_BUSY > 6) {
+      if (ART_FILL_BUSY > 8) {
         if (!ART_FILL_T0) ART_FILL_T0 = Date.now();
         else if (Date.now() - ART_FILL_T0 > 20000) { ART_FILL_BUSY = 0; ART_FILL_T0 = 0; }
         setTimeout(function () { try { artFill(); } catch (eAFa) {} }, 600);
@@ -2450,7 +2542,7 @@
       for (var i0 = 0; i0 < cards.length; i0++) {
         if (cards[i0].querySelector && cards[i0].querySelector('.bposterimg img')) comCapa++;
       }
-      for (var i = 0; i < cards.length && n < 30; i++) {
+      for (var i = 0; i < cards.length && n < 40; i++) {
         var c = cards[i];
         if (!c.querySelector) continue;
         if (c.querySelector('.bposterimg img')) continue;
@@ -2471,26 +2563,15 @@
             vodMeta(title, function () {
               ART_FILL_BUSY--;
               var m = VOD_META[normalize(title)] || {};
-              if (!m.art) return;
-              var box = card.querySelector('.bposterimg');
-              if (!box || box.querySelector('img')) return;
-              var img = document.createElement('img');
-              img.src = m.art;
-              img.loading = 'lazy';
-              img.decoding = 'async';
-              img.alt = '';
-              try { img.referrerPolicy = 'no-referrer'; } catch (eAF2) {}
-              img.onerror = function () {
+              if (!m.art) {
+                /* 1.9.219: ele reportou 2 series sem capa e o nome aparece cortado no cartao;
+                   aqui fica o nome exato que a lista dele usa, para saber se e falha nossa. */
                 try {
-                  if (covRelayFix(img)) return;
-                  img.style.display = 'none';
-                  var bph2 = box.querySelector('.bph');
-                  if (bph2) bph2.style.display = 'block';
-                } catch (eAF5) {}
-              };
-              var bph = box.querySelector('.bph');
-              if (bph) bph.style.display = 'none';
-              box.insertBefore(img, box.firstChild);
+                  if (CAPA_SEM_N < 6) { CAPA_SEM_N++; diag('capa:sem', String(title).slice(0, 90) + (m.err ? ' (erro)' : '')); }
+                } catch (eCS0) {}
+                return;
+              }
+              capaPatch();
             }, opt);
           } catch (eAF3) { ART_FILL_BUSY--; }
         })(c, tt);
@@ -2900,17 +2981,14 @@
        nao precisa estar pronta para a home aparecer - ela so precisa de contagem por tipo
        (feita em kindCount, leve). A classificacao vai para logo depois do primeiro desenho
        ou para quando ele abrir uma aba, o que vier primeiro. */
-    state.idxPend = 1;
-    setTimeout(function () {
-      if (!state.idxPend) return;
-      state.idxPend = 0;
-      var tL = Date.now();
-      try { buildIndexes(); } catch (eBIx) {}
-      try { diag('boot:indices-tarde', (Date.now() - tL) + ' ms'); } catch (eBIy) {}
-      try { bumpData(); } catch (eBId) {}
-      try { if (state.view === 'home') renderTVHome(); } catch (eBIh) {}
-    }, 2000);
-    try { diag('boot:indices', (Date.now() - tI0) + ' ms (adiado)'); } catch (eBI0) {}
+    /* 1.9.220 (ele: "cliquei na serie, mais de 25 segundos pra abrir, e ainda jogou pra
+       tudo"): o adiamento de 2 s do indice de series saiu. Com a lista de 41 mil itens, a
+       busca rodava ANTES do indice existir, caia na varredura item por item (lenta) e os
+       cartoes vinham sem a serie montada - o clique entao nao tinha como abrir a serie certa
+       e sobrava a lista de todas. O indice volta a ser montado na abertura, como no 1.9.213. */
+    state.idxPend = 0;
+    try { buildIndexes(); } catch (eBIx0) {}
+    try { diag('boot:indices', (Date.now() - tI0) + ' ms'); } catch (eBI0) {}
     var tB0 = Date.now();
     bumpData();
     try { diag('boot:dados', (Date.now() - tB0) + ' ms'); } catch (eBB0) {}
@@ -4787,7 +4865,7 @@
       var lidas = 0;
       for (var iY = 0; iY < rows.length; iY++) { if (rows[iY] && String(rows[iY].s || '') === 'lista:abrir') lidas++; }
       var tD = [];
-      ['perfil:total', 'boot:pronto', 'boot:desempacota', 'boot:dedupe', 'boot:indices', 'boot:dados', 'boot:render', 'boot:home', 'bi:1-lista', 'bi:3-copia', 'bi:4-series', 'bi:5-save', 'bi:2-mescla', 'kids:filtro', 'lista:junta', 'junta:1-dedupe', 'junta:2-push', 'junta:3-remonta', 'copia:1-local', 'copia:pack', 'copia:2-idb', 'boot:render', 'ui:trava', 'ui:foco', 'fav:serie', 'capas:fila', 'kids:varredura', 'kids:lista', 'kids:tela', 'kids:erro', 'kids:indice', 'ui:carregando', 'ui:bichinhos'].forEach(function (kD) {
+      ['perfil:total', 'busca:serie', 'busca:indice', 'capa:sem', 'capa:cartoes', 'boot:pronto', 'boot:desempacota', 'boot:dedupe', 'boot:indices', 'boot:dados', 'boot:render', 'boot:home', 'bi:1-lista', 'bi:3-copia', 'bi:4-series', 'bi:5-save', 'bi:2-mescla', 'kids:filtro', 'lista:junta', 'junta:1-dedupe', 'junta:2-push', 'junta:3-remonta', 'copia:1-local', 'copia:pack', 'copia:2-idb', 'boot:render', 'ui:trava', 'ui:foco', 'fav:serie', 'capas:fila', 'kids:varredura', 'kids:lista', 'kids:tela', 'kids:erro', 'kids:indice', 'ui:carregando', 'ui:bichinhos'].forEach(function (kD) {
         var vD = findD(kD);
         if (vD) tD.push(esc(vD));
       });
@@ -6828,6 +6906,21 @@
       }
       sc += Math.min(3, (r.popularity || 0) / 40);
       if (sc > bestScore) { bestScore = sc; best = r; }
+    }
+    /* 1.9.219: titulos longos (podcast, documentario) caiam fora do corte por causa do ano
+       diferente na lista. Se UM so resultado comeca (ou termina) com o nome procurado, aceita. */
+    if ((!best || bestScore < 6) && want.length >= 10) {
+      var soU = null, nU = 0;
+      for (var u = 0; u < results.length && u < 12; u++) {
+        var ru = results[u];
+        var candsU = [ru.title, ru.original_title, ru.name, ru.original_name];
+        for (var cu = 0; cu < candsU.length; cu++) {
+          var nu = normTitle(candsU[cu]);
+          if (!nu) continue;
+          if (nu.indexOf(want) === 0 || want.indexOf(nu) === 0) { soU = ru; nU++; break; }
+        }
+      }
+      if (nU === 1 && soU) return soU;
     }
     if (!best || bestScore < 6) return null;
     return best;
@@ -14014,6 +14107,17 @@
        montam um CATALOGO de series e buscam nele, nao item por item. A aba Series sai do
        indice de series que o app ja tem, entao o resultado e o mesmo cartao da tela de
        Series: um por serie, sem episodio solto e sem nome de episodio entrar na conta. */
+    /* 1.9.220: se o indice de series ainda nao estiver montado, monta aqui UMA vez. Sem isso
+       a busca varria a lista inteira item por item (lenta) e os cartoes vinham sem a serie
+       montada - era o que fazia o clique cair na lista de todas as series. */
+    try {
+      if ((!state.seriesIndex || !state.seriesIndex.length) && (state.channels || []).length > 800) {
+        var tGI = Date.now();
+        try { buildIndexes(); } catch (eGIa) {}
+        try { diag('busca:indice', (Date.now() - tGI) + ' ms'); } catch (eGIb) {}
+        try { bumpData(); } catch (eGIc) {}
+      }
+    } catch (eGI0) {}
     var siCat = state.seriesIndex || [];
     /* 1.9.210: no perfil infantil o catalogo inteiro nao serve de fonte (ele tem series de
        todos os perfis); ali a busca segue item por item, com o filtro do infantil. */
@@ -14127,27 +14231,15 @@
       function solta() { if (solto) return; solto = true; setTimeout(artProx, 50); }
       try {
         vodMeta(tA, function () {
-          try {
-            var mA = VOD_META[normalize(tA)] || {};
-            if (mA.art && !boxA.querySelector('img')) {
-              var imgA = document.createElement('img');
-              imgA.src = mA.art;
-              imgA.alt = '';
-              imgA.loading = 'lazy';
-              imgA.decoding = 'async';
-              try { imgA.referrerPolicy = 'no-referrer'; } catch (eGSA1) {}
-              imgA.onerror = function () { try { if (!covRelayFix(imgA)) imgA.style.display = 'none'; } catch (eGSA2) {} };
-              var bphA = boxA.querySelector('.bph');
-              if (bphA) bphA.style.display = 'none';
-              boxA.insertBefore(imgA, boxA.firstChild);
-            }
-          } catch (eGSA3) {}
+          /* 1.9.220: quem escreve a capa e capaPatch(), procurando o cartao vivo - a busca
+             se redesenha a cada tecla e o cartao capturado aqui pode ja nao estar na tela. */
+          try { capaPatch(); } catch (eGSA3) {}
           solta();
         }, { tvOnly: true, noVideos: true, noWiki: true, artOnly: true });
       } catch (eGSA4) { solta(); }
       setTimeout(solta, 9000);
     }
-    for (var qA = 0; qA < 6 && qA < alvosA.length; qA++) artProx();
+    for (var qA = 0; qA < 8 && qA < alvosA.length; qA++) artProx();
     /* 1.9.216 (ele: "a busca tava mais fluida, engasgou agora"): saiu o aquecimento do
        indice de series que rodava aqui - era ele que travava a janela logo depois dos
        resultados. O clique agora usa o proprio item do indice (que ja tem os episodios). */
