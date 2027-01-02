@@ -1,8 +1,8 @@
 {
- "version": "1.9.172",
- "versionCode": 181,
+ "version": "1.9.182",
+ "versionCode": 190,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Criar perfil agora so cria: o app nao troca mais sozinho para o perfil novo, voce continua no perfil em que estava. Junto vai o que ja estava no 1.9.171: perfil Crianca entra como infantil de verdade e a senha do Adm nao e pedida duas vezes.",
- "size": "409 KB"
+ "notes": "Toque longo do OK agora só favorita: não abre mais o filme. Nas séries, só um cartão fica marcado, as capas que faltavam aparecem e a busca virou uma janela própria (lupa antes do Sorteio, resultados em TV, Filmes e Séries; o Buscar/limpar saiu da linha Categorias). Canal de TV abre com um clique. Em Listas > Adicionar lista entrou também \"Adicionar pelo QR Code\". No perfil que não é o Adm, \"Esqueci a senha\" mostra só o aviso para falar com o administrador. O aviso de atualização não fica mais atrás da senha do perfil.",
+ "size": "413 KB"
 }

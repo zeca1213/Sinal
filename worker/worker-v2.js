@@ -398,8 +398,14 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const KV = env.SINAL_KV;
     let body = {};
+    /* 1.9.178 (ele: "nao consegui baixar: http500"): o corpo do POST era lido aqui com
+       req.json() e a rota /os/ tentava ler o mesmo corpo de novo com req.text(), o que
+       estoura "Body has already been used" e virava 500 na hora de baixar a legenda.
+       Agora o texto cru fica guardado e a rota /os/ repassa exatamente esses bytes. */
+    let rawBody = '';
     if (req.method === 'POST' || req.method === 'PUT') {
-      try { body = await req.json(); } catch (e) { body = {}; }
+      try { rawBody = await req.text(); } catch (e) { rawBody = ''; }
+      try { body = rawBody ? JSON.parse(rawBody) : {}; } catch (e) { body = {}; }
     }
     const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const sess = token ? await KV.get('tok:' + token, 'json') : null;
@@ -870,8 +876,7 @@ export default {
         url.searchParams.forEach((v, k) => { if (k !== 'api_key') u.searchParams.set(k, v); });
         const h = { 'Api-Key': env.OPENSUBS_KEY, 'User-Agent': 'Sinal 1.9.160', 'Content-Type': 'application/json', 'Accept': 'application/json' };
         if (req.method === 'POST') {
-          const body = await req.text();
-          return fetch(u.toString(), { method: 'POST', headers: h, body }).then(r => withCors(r));
+          return fetch(u.toString(), { method: 'POST', headers: h, body: rawBody || '{}' }).then(r => withCors(r));
         }
         return cached(env, req, 'os', path, u.toString(), 3600, h);
       }

@@ -239,7 +239,21 @@
   #pin{z-index:150}
   /* 1.9.167: o aviso de atualizacao ficava ATRAS da tela de entrar (modal 70 x tela 95):
      a pessoa nao via o aviso e o controle andava dentro dele, sem conseguir usar o formulario. */
-  #upd{z-index:120}
+  /* 1.9.182 (ele: "a atualizacao ta ficando atras das senhas de inicio do perfil"): o
+     aviso sobe para cima da senha do perfil (150) e da tela de perfis (130). Quando a
+     atualizacao NAO e obrigatoria e a senha esta aberta, o aviso espera ela fechar (ver
+     updCheck), para nao aparecer atras nem tomar o foco de quem esta digitando. */
+  #upd{z-index:200}
+  #gsearch .sheet{max-width:920px;width:100%}
+  #gsearch .gshead{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);font-weight:700;margin:10px 0 6px}
+  #gsearch .gscards{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+  #gsearch .gscard{display:flex;flex-direction:column;gap:6px;background:transparent;border:0;padding:0;text-align:left;color:#dfe4ee;border-radius:10px}
+  #gsearch .gsimg{position:relative;height:96px;background:#0a0d13;border:1px solid #1e2430;border-radius:9px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  #gsearch .gsimg img{width:100%;height:100%;object-fit:cover}
+  #gsearch .gsname{font-size:12px;line-height:1.22;max-height:30px;overflow:hidden;color:#c6cede}
+  #gsearch .gscard:focus{outline:none}
+  #gsearch .gscard:focus .gsimg{box-shadow:0 0 0 3px rgba(124,140,255,.7);border-color:#7c8cff}
+  #gsearch .gscard:focus .gsname{color:#fff}
   .gupd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px;
     padding:4px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);
     font-size:12.5px;color:var(--ink-2)}
@@ -255,6 +269,17 @@
   #qrf .qrbox{padding:6px;margin:0;gap:4px}
   #qrf .qrbox svg{width:148px;height:148px}
   #qrf .qrbox p{font-size:11px;line-height:1.25}
+  /* 1.9.181: na TV (800x352) o titulo da janela do QR ficava cortado em cima. Aqui a
+     janela inteira cabe: QR menor e textos mais justos. */
+  body.tv #qrf .sheet{max-width:360px;padding:8px 12px;max-height:calc(100% - 8px);overflow:hidden}
+  body.tv #qrf h2{font-size:15px !important;margin:0 0 2px !important}
+  body.tv #qrf .sub{font-size:11px !important;margin:0 0 2px !important;line-height:1.25}
+  body.tv #qrf .fine{font-size:10.5px !important;margin:0 0 4px !important;line-height:1.2}
+  body.tv #qrf .qrbox{padding:4px;margin:0;gap:2px}
+  body.tv #qrf .qrbox svg{width:116px;height:116px}
+  body.tv #qrf .qrbox p{font-size:10px;line-height:1.2;margin:0}
+  body.tv #qrf .row{margin-top:6px !important}
+  body.tv #qrf .btn{height:34px;font-size:14px;padding:0 16px}
   #errdlg .sheet{max-height:calc(100% - 12px);overflow:auto}
   /* 1.9.159: a tela Conta tem que caber na tela da TV (800x352) sem cortar o titulo */
   #acct .sheet{max-height:calc(100% - 10px);overflow-y:auto}
@@ -883,6 +908,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8"/></svg>
       <span>Modo TV</span>
     </button>
+    <button class="btn" id="btnBusca" title="Buscar" aria-label="Buscar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+      <span>Buscar</span>
+    </button>
     <button class="btn" id="btnSorteio" onclick="window.sinalTap&&window.sinalTap('sorteio')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="8.5" cy="8.5" r="1.2"/><circle cx="15.5" cy="8.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="8.5" cy="15.5" r="1.2"/><circle cx="15.5" cy="15.5" r="1.2"/></svg>
       <span>Sorteio</span>
@@ -1088,6 +1117,19 @@
   </div>
 </div>
 
+<div class="modal" id="gsearch" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="gsTitle">
+    <h2 id="gsTitle">Buscar em tudo</h2>
+    <p class="sub">Digite o nome e aperte OK. Os resultados aparecem em linhas: TV, filmes e séries.</p>
+    <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <button class="btn" id="gsType">digitar o nome</button>
+      <span class="fine" id="gsVal" style="margin:0">sem nome</span>
+    </div>
+    <input id="gsIn" class="tvin" placeholder="canal, filme ou série" autocapitalize="off" spellcheck="false" hidden>
+    <div id="gsRes"></div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost" id="gsClose">Fechar</button></div>
+  </div>
+</div>
 <div class="modal" id="addlist" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="alTitle">
     <h2 id="alTitle">Adicionar lista</h2>
@@ -1145,6 +1187,8 @@
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
       <button class="btn primary" id="tvAddGo" style="width:100%">Adicionar pelo link</button>
       <button class="btn" id="tvXGo" style="width:100%">Adicionar com servidor</button>
+      <!-- 1.9.180 (ele: "queria a opcao de QR Code tambem em Listas > Adicionar lista") -->
+      <button class="btn" id="tvAddQr" style="width:100%">Adicionar pelo QR Code</button>
       <button class="btn ghost" id="tvAddCancel" style="width:100%">Cancelar</button>
     </div>
   </div>
@@ -1339,7 +1383,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.172';
+  window.SINAL_VER = '1.9.182';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -2302,6 +2346,57 @@
     }).catch(function () { delete COV_BUSY[u]; if (done) done(); });
   }
   /* usa a copia local quando ja existe e dispara o download/guarda na primeira vez */
+  /* 1.9.174: capa que o TMDB ja devolveu para este titulo (cache do vodMeta) */
+  function artOfItem(ch) {
+    try {
+      var m = VOD_META[normalize(String(ch.title || ch.name || ''))];
+      if (m && m.art) return m.art;
+    } catch (eAO) {}
+    return '';
+  }
+  var ART_FILL_BUSY = 0;
+  /* busca a capa dos cartoes visiveis que nao tem logo nem arte guardada (no maximo 8 por tela) */
+  function artFill() {
+    try {
+      if (ART_FILL_BUSY > 2) return;
+      var cards = document.querySelectorAll('#grid .bposter[data-bch]');
+      var n = 0;
+      for (var i = 0; i < cards.length && n < 8; i++) {
+        var c = cards[i];
+        if (!c.querySelector) continue;
+        if (c.querySelector('.bposterimg img')) continue;
+        var pj = +c.getAttribute('data-bch');
+        var pch = null;
+        try { pch = browseList().list[pj]; } catch (eAF1) { pch = null; }
+        if (!pch || pch.logo) continue;
+        var tt = String(pch.title || pch.name || '');
+        if (!tt) continue;
+        var kk = normalize(tt);
+        if (VOD_META[kk]) continue;
+        n++; ART_FILL_BUSY++;
+        (function (card, title) {
+          try {
+            vodMeta(title, function () {
+              ART_FILL_BUSY--;
+              var m = VOD_META[normalize(title)] || {};
+              if (!m.art) return;
+              var box = card.querySelector('.bposterimg');
+              if (!box || box.querySelector('img')) return;
+              var img = document.createElement('img');
+              img.src = m.art;
+              img.loading = 'lazy';
+              img.decoding = 'async';
+              img.alt = '';
+              try { img.referrerPolicy = 'no-referrer'; } catch (eAF2) {}
+              var bph = box.querySelector('.bph');
+              if (bph) bph.style.display = 'none';
+              box.insertBefore(img, box.firstChild);
+            });
+          } catch (eAF3) { ART_FILL_BUSY--; }
+        })(c, tt);
+      }
+    } catch (eAF0) {}
+  }
   function covSrc(u) {
     if (!u) return u;
     if (COV_MEM[u]) return COV_MEM[u];
@@ -3039,13 +3134,17 @@
 
   var searchIntent = false;
   var openGuard = 0;
-  var okPending = null, okTimer = 0, okFallback = 0, okRepeats = 0, okLongFired = false, okAt = 0, lastLpAt = 0;
+  var okPending = null, okTimer = 0, okFallback = 0, okRepeats = 0, okLongFired = false, okAt = 0, lastLpAt = 0, lpGuardUntil = 0;
 
   /* 1.9.38: toque longo no OK. Pode vir do Java (que enxerga a tecla crua) ou do
      keyup daqui; o intervalo evita marcar e desmarcar no mesmo toque. */
   function sinalLongPress(el) {
     if (Date.now() - lastLpAt < 1200) return;
     lastLpAt = Date.now();
+    /* 1.9.177 (ele: "segurar o OK pra favoritar o filme ta abrindo o filme"): o toque
+       longo vem pelo app Android e o WebView ainda entrega um clique ao soltar a tecla.
+       Esta marca faz o clique seguinte em cartao ser ignorado. */
+    lpGuardUntil = Date.now() + 1300;
     okLongFired = true;
     okPending = null;
     clearTimeout(okTimer);
@@ -3190,6 +3289,8 @@
      "Agora nao" guarda a versao recusada e nao incomoda de novo ate sair outra. */
   var UPD_JSON = 'versao.json';
   var UPD_INFO = null;
+  /* 1.9.182: aviso de atualizacao que chegou com a senha do perfil aberta e espera ela fechar */
+  var UPD_PEND = null;
   var UPD_T = 0;
   /* 1.9.158 (pedido dele): atualizacao obrigatoria. Se o versao.json trouxer
      "minVersion" maior que a versao instalada, o aviso nao pode ser dispensado e o
@@ -3289,6 +3390,10 @@
            (antes abria escondido atras dela e ainda tomava o foco do controle). */
         var gU = $('gate');
         if (gU && !gU.hidden) { GATE_UPD = j; try { renderGate(); } catch (eGU) {} return; }
+        /* 1.9.182: com a senha do perfil aberta o aviso nao abre atras dela nem rouba o
+           foco da digitacao: fica guardado e aparece assim que a senha fechar. */
+        var pU = $('pin');
+        if (pU && !pU.hidden) { UPD_PEND = j; return; }
         updOpen(j, false);
       }
     }).catch(function (e) {
@@ -3327,7 +3432,7 @@
   function openLayer() {
     /* 1.9.47: a senha e o aviso do canal sao as camadas de cima; com a ordem
        antiga (quem/gate primeiro) as setas mexiam no que estava atras delas. */
-    var ids = ['upd', 'pin', 'sec', 'pNote', 'who', 'gate', 'eps', 'addlist', 'tvadd', 'diag', 'fam', 'plPick', 'cfg', 'acct', 'prof', 'modal', 'subPanel', 'chPanel', 'player'];
+    var ids = ['gsearch', 'upd', 'pin', 'sec', 'pNote', 'who', 'gate', 'eps', 'addlist', 'tvadd', 'diag', 'fam', 'plPick', 'cfg', 'acct', 'prof', 'modal', 'subPanel', 'chPanel', 'player'];
     for (var i = 0; i < ids.length; i++) { var el = $(ids[i]); if (el && !el.hidden) return el; }
     return null;
   }
@@ -5760,9 +5865,10 @@
     var seriesOpen = !!(state.mode === 'series' && state.bSeriesOpen);
     var noRight = (state.mode === 'movie' || state.mode === 'coll' || (state.mode === 'series' && !state.bSeriesOpen));
     h += '<div class="bwrap' + ((state.bTrailerOn && state.bTrailerUrl) ? ' trailering' : '') + (noRight ? ' noright' : '') + (seriesOpen ? ' seriesopen' : '') + '">';
-    h += '<div class="bcol bleft"><div class="bhead">Categorias' +
-      (state.tv ? '<button class="bsearch' + (state.bQuery ? ' on' : '') + '" data-bsearch="1">' +
-        (state.bQuery ? 'limpar' : 'Buscar') + '</button>' : '') + '</div>';
+    /* 1.9.175 (foto dele circulando o "limpar" ao lado de CATEGORIAS): o botao de limpar
+       a busca sai da coluna das categorias. A busca vai virar uma janela propria. */
+    /* 1.9.176: a busca saiu da linha do CATEGORIAS - agora e a lupa da barra, antes do Sorteio */
+    h += '<div class="bcol bleft"><div class="bhead">Categorias</div>';
     /* 1.9.59: o botao do Guia fica DENTRO da coluna das categorias. Antes ele era um
        item a mais no .bwrap (grade de 3 colunas) e empurrava tudo - a aba TV inteira
        mudava de lugar. */
@@ -5844,10 +5950,15 @@
         var pfav = !!(state.favs && state.favs[favKey(pch)]);
         h += '<button class="bposter' + (pj === state.bSel ? ' on' : '') + (pinIdx === pj ? ' pin' : '') + '" data-bch="' + pj + '">' +
           '<span class="bposterimg">' +
-          (pch.logo
-            ? '<img src="' + esc(covSrc(pch.logo)) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="window.__cv&&window.__cv(1)" onerror="window.__cv&&window.__cv(0);this.style.display=\'none\';var bL=this.parentNode.querySelector(\'.bph\');if(bL)bL.style.display=\'block\'">'
-            : '<span class="bph">' + esc(String(pch.title || pch.name || '?').slice(0, 1)) + '</span>') +
-          (pch.logo ? '<span class="bph" style="display:none">' + esc(String(pch.title || pch.name || '?').slice(0, 1)) + '</span>' : '') +
+          (function () {
+            /* 1.9.174 (ele: "na busca as series vem sem capa, mas quando abre a capa aparece"):
+               a lista dele nao traz tvg-logo nas series; a capa vem do TMDB quando abre.
+               Agora a capa ja conhecida (cache do TMDB) tambem aparece no cartao. */
+            var cv = pch.logo ? covSrc(pch.logo) : artOfItem(pch);
+            if (cv) return '<img src="' + esc(cv) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="window.__cv&&window.__cv(1)" onerror="window.__cv&&window.__cv(0);this.style.display=\'none\';var bL=this.parentNode.querySelector(\'.bph\');if(bL)bL.style.display=\'block\'">' +
+              '<span class="bph" style="display:none">' + esc(String(pch.title || pch.name || '?').slice(0, 1)) + '</span>';
+            return '<span class="bph">' + esc(String(pch.title || pch.name || '?').slice(0, 1)) + '</span>';
+          })() +
           progBarHTML(pch) +
           (isWatched(pch) ? '<span class="bwat" title="Assistido">\u2713</span>' : '') +
           '</span>' +
@@ -5879,6 +5990,8 @@
     h += '</div>';
 
     grid.innerHTML = h;
+    /* 1.9.174: busca a capa dos cartoes sem logo (limite por tela, uma vez por desenho) */
+    setTimeout(function () { try { artFill(); } catch (eAF4) {} }, 90);
     /* 1.9.69: devolve o foco ao controle que o usuario estava usando */
     if (state.focusAim) { setTimeout(applyFocusAim, 0); setTimeout(applyFocusAim, 120); setTimeout(applyFocusAim, 350); setTimeout(applyFocusAim, 800); setTimeout(applyFocusAim, 1500); }
     if (state.mode === 'series' && state.bSeriesOpen) {
@@ -6901,7 +7014,7 @@
   function openPinFor(pr, cb) {
     if (!pr || !pr.pin) { if (cb) cb(true); return; }
     PINCHECK = function (v) { return pinHash2(v) === pr.pin || pinHash(v) === pr.pin; };
-    openPin('enter', cb);
+    openPin('enter', cb, 'prof');
   }
   function openPinSet(pr, cb) {
     if (!pr) return;
@@ -6932,7 +7045,14 @@
     return h;
   }
   var PIN_OPENER = null;
-  function openPin(mode, cb) {
+  /* 1.9.179 (ele: "nos perfis que nao sao o Adm, quando clicarem em esquecer senha
+     mostre: contate o administrador para resetar sua senha"): a janela da senha
+     precisa saber de quem e a senha pedida. 'dev' = senha do Adm/aparelho (tem a
+     pergunta de seguranca); 'prof' = senha de um perfil comum (nao tem recuperacao
+     aqui: quem reseta e o Adm). */
+  var PIN_OWNER = 'dev';
+  function openPin(mode, cb, owner) {
+    PIN_OWNER = (owner === 'prof') ? 'prof' : 'dev';
     /* 1.9.171 (ele: "pediu criar a senha do Adm, depois a pergunta de seguranca e
        depois pediu criar a senha do Adm de novo"): se a janela da senha ja esta
        aberta para criar, nao reabre nem zera o que a pessoa digitou. */
@@ -6948,7 +7068,8 @@
     if (kk) kk.innerHTML = pinKeysHTML();
     pinDots();
     var fg = $('pinForgot');
-    if (fg) fg.hidden = !(mode === 'enter' && secExists());
+    /* no perfil comum o botao aparece sempre: ele so mostra o aviso de falar com o Adm */
+    if (fg) fg.hidden = !(mode === 'enter' && (PIN_OWNER === 'prof' || secExists()));
     $('pin').hidden = false;
     /* 1.9.158: foco imediato. O atraso de 60 ms fazia o painel aparecer e "pular"
        uma vez logo depois de abrir. */
@@ -6961,6 +7082,11 @@
     PINCb = null;
     var op = PIN_OPENER; PIN_OPENER = null;
     if (op && op.offsetParent !== null) { try { op.focus(); } catch (ePC) {} }
+    /* 1.9.182: agora que a senha fechou, mostra o aviso de atualizacao que estava esperando */
+    if (UPD_PEND) {
+      var jP = UPD_PEND; UPD_PEND = null;
+      setTimeout(function () { try { updOpen(jP, false); } catch (eUP2) {} }, 260);
+    }
   }
   function pinDone() {
     /* 1.9.171: o OK e o timer automatico dos 4 digitos podiam chamar isto duas vezes;
@@ -8283,9 +8409,11 @@
       }, 30);
       return;
     }
+    /* 1.9.178 (ele: "abrir canal de tv, um clique so, hoje sao 2"): no Ao Vivo o
+       primeiro OK so ligava a previa muda no painel da direita e o segundo abria o
+       player. Agora um OK abre o canal direto. */
+    if (state.mode === 'live') { stopPreviewVideo(); browseFullscreen(j); return; }
     if (ch && state.bPlaying && state.bPlaying.url === ch.url) { browseFullscreen(j); return; }
-    /* Filme/serie/episodio abre no player cheio; previa so faz sentido em canal ao vivo. */
-    if (state.mode === 'live') { browsePlayPreview(j); return; }
     browseFullscreen(j);
   }
 
@@ -9513,6 +9641,15 @@
       $('tvadd').hidden = true;
       try { addPlaylist({ id: uid(), name: name, url: xtreamUrl(host, us, pw) }); } catch (e) { $('tvAddMsg').textContent = 'Nao consegui adicionar.'; }
     };
+    /* 1.9.180: QR Code tambem por aqui. Gera o QR do celular (o mesmo de Configuracoes)
+       e a lista preenchida no celular cai neste aparelho. */
+    var qg = $('tvAddQr');
+    if (qg) qg.onclick = function () {
+      if (!isAdm()) { try { toast('S\u00f3 o perfil Adm muda as listas'); } catch (eQG0) {} return; }
+      if (!syncOn()) { $('tvAddMsg').textContent = 'O QR pelo celular precisa da sincroniza\u00e7\u00e3o ativada. Use o link ou o servidor.'; return; }
+      $('tvadd').hidden = true;
+      try { startAddListQR(); } catch (eQG1) { $('tvAddMsg').textContent = 'Nao consegui abrir o QR.'; }
+    };
   }
 
   function renderPlists() {
@@ -9621,6 +9758,22 @@
     });
     /* 1.9.45 (item 19): o boneco da barra abre "Quem esta assistindo?";
        no infantil pede a senha do Adm antes de mostrar os perfis. */
+    if ($('btnBusca')) $('btnBusca').addEventListener('click', function () { try { gsOpen(); } catch (eGB) {} });
+    if ($('gsClose')) $('gsClose').addEventListener('click', function () { try { gsClose(); } catch (eGC) {} });
+    if ($('gsType')) $('gsType').addEventListener('click', function () {
+      var i = $('gsIn');
+      if (!i) return;
+      i.hidden = false;
+      try { i.focus(); } catch (eGT1) {}
+      setTimeout(function () { try { i.focus(); } catch (eGT2) {} }, 80);
+    });
+    if ($('gsIn')) $('gsIn').addEventListener('input', function () {
+      var v = $('gsVal');
+      if (v) v.textContent = String($('gsIn').value || '').trim() || 'sem nome';
+    });
+    if ($('gsIn')) $('gsIn').addEventListener('keydown', function (e) {
+      if (e && e.key === 'Enter') { e.preventDefault(); try { gsRun(); } catch (eGR) {} }
+    });
     $('btnProf').addEventListener('click', function () {
       if (isKids()) { requireAdmPin(function () { openWho(); }); return; }
       openWho();
@@ -10110,7 +10263,16 @@
     var pcEl = $('pinCancel');
     if (pcEl) pcEl.addEventListener('click', function () { closePin(); });
     var pfEl = $('pinForgot');
-    if (pfEl) pfEl.addEventListener('click', function () { closePin(); openSecAsk(null); });
+    if (pfEl) pfEl.addEventListener('click', function () {
+      /* 1.9.179: senha de perfil comum nao tem recuperacao pelo aparelho. So avisa. */
+      if (PIN_OWNER === 'prof') {
+        var sbF = $('pinSub');
+        if (sbF) sbF.textContent = 'Contate o administrador para resetar sua senha.';
+        try { toast('Contate o administrador para resetar sua senha'); } catch (ePF0) {}
+        return;
+      }
+      closePin(); openSecAsk(null);
+    });
     var scEl = $('secCancel');
     if (scEl) scEl.addEventListener('click', function () { closeSec(); });
     $('eps').addEventListener('click', function (e) { if (e.target === $('eps')) closeSeries(); });
@@ -11004,7 +11166,18 @@
     });
 
     /* guarda o item de origem antes de abrir serie/filme/canal */
-    document.addEventListener('click', function (e) { try { rememberReturn(e.target); } catch (eRC) {} }, true);
+    document.addEventListener('click', function (e) {
+      /* 1.9.177: clique que sobra do toque longo (favoritar) nao abre o item */
+      try {
+        if (Date.now() < lpGuardUntil && e && e.target && e.target.closest &&
+            e.target.closest('#grid [data-bch], #grid .card, #grid .ccard, #grid .brow, #grid .bposter, #gsearch [data-gs]')) {
+          lpGuardUntil = 0;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      } catch (eLG0) {}
+      try { rememberReturn(e.target); } catch (eRC) {} }, true);
     document.addEventListener('keypress', function (e) {
       if (e.key === '/' && !state.tv && document.activeElement !== $('q')) { e.preventDefault(); searchIntent = true; $('q').focus(); }
     });
@@ -11012,6 +11185,14 @@
     document.addEventListener('focusin', function (e) {
       if (state.tv && e.target && e.target.closest && e.target.closest('#grid .brow, #grid .bposter')) {
         var bj = +e.target.getAttribute('data-bch');
+        /* 1.9.173 (ele: na secao Series o azul ficava na primeira serie e andava nas outras
+           ao mesmo tempo): a marca .on e desenhada na hora de montar a lista e nao saia do
+           primeiro cartao quando a selecao andava sem redesenhar. Agora ela anda junto. */
+        try {
+          var onAntes = document.querySelector('#grid .bposter.on, #grid .brow.on');
+          if (onAntes && onAntes !== e.target && onAntes.classList) onAntes.classList.remove('on');
+          if (e.target.classList) e.target.classList.add('on');
+        } catch (eOn0) {}
         if (bj !== state.bSel) {
           state.bSel = bj;
           var pinned = !!(state.bPin && state.bPin.url);
@@ -13310,6 +13491,112 @@
           .then(loadDevices).catch(function () {});
       };
     });
+  }
+  /* 1.9.176 (pedido dele): a busca virou janela propria. Digita o nome, aperte OK, e os
+     resultados vem em tres linhas: TV, filmes e series. */
+  var GS_ROWS = {};
+  function gsKindOf(ch) {
+    if (!ch) return 'live';
+    if (ch.kind === 'movie') return 'movie';
+    if (ch.kind === 'series') return 'series';
+    return 'live';
+  }
+  function gsOpen() {
+    var w = $('gsearch');
+    if (!w) return;
+    var i = $('gsIn');
+    if (i) { i.value = ''; i.hidden = true; }
+    var v = $('gsVal');
+    if (v) v.textContent = 'sem nome';
+    var r = $('gsRes');
+    if (r) r.innerHTML = '<p class="fine">Digite o nome e aperte OK para ver TV, filmes e séries.</p>';
+    GS_ROWS = {};
+    w.hidden = false;
+    if (state.tv) setTimeout(function () { var b = $('gsType'); if (b) { try { b.focus(); } catch (eGSO) {} } }, 60);
+  }
+  function gsClose() {
+    var w = $('gsearch');
+    if (w) w.hidden = true;
+    try { focusBack(); } catch (eGSC) {}
+  }
+  function gsRun() {
+    var el = $('gsIn');
+    var raw = String((el && el.value) || '').trim();
+    var q = normalize(raw);
+    var box = $('gsRes');
+    if (!box) return;
+    if (q.length < 2) { box.innerHTML = '<p class="fine">Digite pelo menos 2 letras.</p>'; return; }
+    var out = { live: [], movie: [], series: [] }, seen = {};
+    var src = state.channels || [];
+    for (var i = 0; i < src.length; i++) {
+      var ch = src[i];
+      if (!ch || !ch.url) continue;
+      try { if (state.hideBlocked && isBlockedByPage(ch.url)) continue; } catch (eGS1) {}
+      try { if (adultHidden(ch)) continue; } catch (eGS2) {}
+      var hit = normalize(ch.name || '').indexOf(q) >= 0 || normalize(ch.tvgName || '').indexOf(q) >= 0;
+      if (!hit) {
+        try {
+          var sm = seriesMark(ch.name, ch.tvgName, ch.groupLabel);
+          if (sm && normalize(sm.title || '').indexOf(q) >= 0) hit = true;
+        } catch (eGS3) {}
+      }
+      if (!hit) continue;
+      var k = gsKindOf(ch);
+      var label = String(ch.title || ch.name || '');
+      var dk = k + '|' + normalize(label);
+      if (seen[dk]) continue;
+      seen[dk] = 1;
+      if (out[k].length < 14) out[k].push(ch);
+    }
+    gsRender(out, raw);
+  }
+  function gsRender(out, q) {
+    var box = $('gsRes');
+    if (!box) return;
+    var rows = [['live', 'TV'], ['movie', 'Filmes'], ['series', 'Séries']];
+    var h = '', total = 0;
+    for (var r = 0; r < rows.length; r++) {
+      var k = rows[r][0], list = out[k] || [];
+      total += list.length;
+      h += '<div class="gsrow"><div class="gshead">' + rows[r][1] + ' <span class="fine">' + list.length + '</span></div>';
+      if (!list.length) { h += '<p class="fine">nada aqui</p></div>'; continue; }
+      h += '<div class="gscards">';
+      for (var i = 0; i < list.length; i++) {
+        var ch = list[i];
+        var cv = '';
+        try { cv = ch.logo ? covSrc(ch.logo) : artOfItem(ch); } catch (eGSR1) { cv = ''; }
+        h += '<button class="gscard" data-gs="' + k + ':' + i + '">' +
+          '<span class="gsimg">' + (cv
+            ? '<img src="' + esc(cv) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
+            : '<span class="bph">' + esc(String(ch.title || ch.name || '?').slice(0, 1)) + '</span>') + '</span>' +
+          '<span class="gsname">' + esc(String(ch.title || ch.name || '?').slice(0, 42)) + '</span></button>';
+      }
+      h += '</div></div>';
+    }
+    box.innerHTML = total ? h : '<p class="fine">Nada encontrado para "' + esc(q) + '".</p>';
+    GS_ROWS = out;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-gs]'), function (b) {
+      b.onclick = function () { gsPick(b.getAttribute('data-gs')); };
+    });
+    if (state.tv) setTimeout(function () { var f = box.querySelector('[data-gs]') || $('gsClose'); if (f) { try { f.focus(); } catch (eGSR2) {} } }, 80);
+  }
+  function gsPick(id) {
+    var parts = String(id || '').split(':'), k = parts[0], i = +parts[1];
+    var list = (GS_ROWS && GS_ROWS[k]) || [];
+    var ch = list[i];
+    if (!ch) return;
+    gsClose();
+    if (k === 'live') {
+      try { state.visible = [ch]; state.playList = [ch]; state.playIndex = 0; setPFull(true); playAt(0); return; } catch (eGSP1) {}
+    }
+    if (k === 'movie') { try { openDetail(ch); return; } catch (eGSP2) {} }
+    try {
+      state.mode = k;
+      state.bQuery = String(ch.title || ch.name || '');
+      state.view = 'grid';
+      render();
+      setTimeout(function () { try { focusFirstIn('#grid'); } catch (eGSP3) {} }, 60);
+    } catch (eGSP4) {}
   }
   function gateUpdHTML() {
     if (!GATE_UPD) return '';
