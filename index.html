@@ -809,6 +809,11 @@
 
   /* 1.9.45 (item 19): tela "Quem esta assistindo?" com bonequinhos */
   .whoov{position:fixed;top:0;right:0;bottom:0;left:0;background:#0a0c14;z-index:130;display:flex;align-items:center;justify-content:center;padding:18px}
+  /* 1.9.163 (pedido dele): sair da conta no canto da tela de escolher perfil */
+  .whoout{position:absolute;top:14px;right:14px;padding:9px 14px;border-radius:12px;border:1px solid #2a3346;
+    background:#12161f;color:#cfd6e6;font-size:13px;cursor:pointer}
+  .whoout:hover{border-color:#3a4560}
+  body.tv .whoout:focus{outline:none;border-color:#7c8cff;box-shadow:0 0 0 3px rgba(124,140,255,.4)}
   .whobox{width:100%;max-width:920px;text-align:center}
   .whotit{font-size:19px;font-weight:600;color:#f3f5f8;margin:0 0 14px}
   .whogrid{display:flex;flex-wrap:wrap;justify-content:center}
@@ -1156,6 +1161,7 @@
 </div>
 
 <div class="whoov" id="who" hidden>
+  <button class="whoout" id="whoOut">Sair da conta</button>
   <div class="whobox">
     <h2 class="whotit">Quem está assistindo?</h2>
     <div class="whogrid" id="whoGrid"></div>
@@ -1307,7 +1313,7 @@
   'use strict';
 
   var BR_LIST = 'https://iptv-org.github.io/iptv/countries/br.m3u';
-  window.SINAL_VER = '1.9.162';
+  window.SINAL_VER = '1.9.163';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -11716,12 +11722,39 @@
     try { if (sessionStorage.getItem('sinal.who.skip') === '1') return; } catch (e) {}
     openWho();
   }
+  var whoOutT = 0;
+  /* 1.9.163: sair da conta pela tela de perfis. Dois toques (ou dois OKs no controle)
+     para nao derrubar a conta sem querer, e o aviso volta sozinho em 4 segundos. */
+  function whoSignOut() {
+    var wo = $('whoOut');
+    if (wo) { wo.removeAttribute('data-armed'); wo.textContent = 'Sair da conta'; }
+    try { closeWho(); } catch (e1) {}
+    try { doLogout(); } catch (e2) {}
+  }
+  function wireWhoOut() {
+    var wo = $('whoOut');
+    if (!wo) return;
+    wo.hidden = !logged();
+    wo.removeAttribute('data-armed');
+    wo.textContent = 'Sair da conta';
+    wo.onclick = function () {
+      if (wo.getAttribute('data-armed') === '1') { whoSignOut(); return; }
+      wo.setAttribute('data-armed', '1');
+      wo.textContent = 'Sair mesmo?';
+      clearTimeout(whoOutT);
+      whoOutT = setTimeout(function () {
+        wo.removeAttribute('data-armed');
+        wo.textContent = 'Sair da conta';
+      }, 4000);
+    };
+  }
   function openWho() {
     var ov = $('who');
     if (!ov) return;
     try { if (gateNeeded()) return; } catch (eOG) {}
     try { if ($('gate') && !$('gate').hidden) return; } catch (eOG2) {}
     renderWho();
+    try { wireWhoOut(); } catch (eWO) {}
     ov.hidden = false;
     setTimeout(function () {
       var f = document.querySelector('#whoGrid .whocard');
@@ -12913,10 +12946,6 @@
     } else if (!logged() && !syncOn()) {
       h = syncOffHTML('A conta serve para levar listas e favoritos entre TV e celular, e ela ainda não foi ativada.');
     } else if (!logged()) {
-      if (state.tv) {
-        h += pairBlockHTML();
-        h += '<div class="sep"></div><p class="sub">Ou entre digitando usuário e senha</p>';
-      }
       h += '<div class="field"><label for="aUser">E-mail</label>' +
         '<input id="aUser" type="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="voce@email.com"></div>' +
         '<div class="field"><label for="aPass">Senha</label>' +
@@ -13087,9 +13116,8 @@
         '<button class="btn ghost" id="gRecover">Esqueci a senha</button></div>' +
         '<p class="fine" style="margin-top:10px">Ao criar a conta aparece um código de recuperação: guarde ele. Com o código você volta à conta mesmo se esquecer a senha.</p>' +
         (acct.err ? '<p class="fine" style="color:var(--warn);margin-top:10px">' + esc(acct.err) + '</p>' : '');
-      if (state.tv) {
-        h += '<div class="sep"></div>' + pairBlockHTML();
-      }
+      /* 1.9.163 (pedido dele): a parte do celular saiu da tela de entrar por enquanto;
+         o QR para digitar e-mail e senha no celular entra no lugar dela. */
     }
     box.innerHTML = h;
     var $i = function (id) { return document.getElementById(id); };

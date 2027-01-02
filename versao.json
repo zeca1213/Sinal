@@ -1,8 +1,8 @@
 {
- "version": "1.9.162",
- "versionCode": 171,
- "minVersion": "1.9.162",
+ "version": "1.9.163",
+ "versionCode": 172,
+ "minVersion": "1.9.163",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Conta obrigatoria desde a primeira abertura, com aprovacao do administrador antes de liberar o app. Codigo de recuperacao de senha mostrado uma vez no cadastro (esqueceu a senha, volta sem perder nada). O seletor de perfil so aparece depois da conta. Senha de 4 digitos por perfil, escolhida na primeira entrada, e o administrador pode zerar quando quiser. Kids entra sem senha e so sai com a senha de outro perfil.",
+ "notes": "Botao de sair da conta no canto da tela de escolher perfil (com confirmacao em dois toques). A parte do celular saiu da tela de entrar.",
  "size": "405 KB"
 }
