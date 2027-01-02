@@ -1,8 +1,8 @@
 {
- "version": "1.9.203",
- "versionCode": 210,
+ "version": "1.9.204",
+ "versionCode": 211,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Busca corrigida: o resultado de série voltou a achar o título quando o nome da série vem no tvg-name da lista (era o caso da série que não aparecia na busca) e agora aparece UM cartão por série, em vez de vários episódios soltos. Mantido tudo do pacote anterior: capas das séries rápidas, ordem pela nota do TMDB (botão Nota TMDB), busca por partes em qualquer ordem e sem acento, Voltar cai na home, 5 últimas buscas guardadas, perfil no fim da barra e o instalador da atualização apagado depois de instalar.",
+ "notes": "Busca de série: além de achar o nome da série no campo certo e agrupar um cartão por série, agora não entra mais episódio solto de outra série só porque o nome do episódio tem a palavra buscada - quando o item tem o nome da série no tvg-name, a busca olha só esse nome. Continua tudo do pacote: capas das séries rápidas, ordem pela nota do TMDB (botão Nota TMDB), busca por partes em qualquer ordem e sem acento, Voltar cai na home, 5 últimas buscas guardadas, perfil no fim da barra e instalador apagado depois de instalar.",
  "size": "413 KB"
 }
