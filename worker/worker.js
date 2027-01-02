@@ -190,16 +190,40 @@ const TV_HTML = [
 '<meta name="viewport" content="width=device-width,initial-scale=1">',
 '<title>Sinal - entrar na TV</title>',
 '<style>body{margin:0;background:#0a0c14;color:#e8ecf4;font:16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}',
-'.w{max-width:420px;margin:0 auto;padding:26px 20px}h1{font-size:21px;margin:0 0 6px}',
-'p{color:#9aa6bd;font-size:14px;line-height:1.5}input{width:100%;box-sizing:border-box;margin:6px 0;padding:14px;border-radius:12px;',
-'border:1px solid #2a3346;background:#12161f;color:#e8ecf4;font-size:16px}',
-'button{width:100%;margin-top:10px;padding:15px;border-radius:12px;border:0;background:#4b5bd0;color:#fff;font-size:16px;font-weight:600}',
-'#m{margin-top:12px;font-size:14px;min-height:20px}.ok{color:#5fd08a}.erro{color:#ff8b8b}</style>',
-'<div class="w"><h1>Entrar na TV</h1>',
-'<p>Digite o e-mail e a senha da sua conta do Sinal. A TV entra sozinha, sem digitar nada nela.</p>',
+'.w{max-width:430px;margin:0 auto;padding:24px 20px}h1{font-size:21px;margin:0 0 4px}',
+'p{color:#9aa6bd;font-size:14px;line-height:1.5}',
+'input{width:100%;box-sizing:border-box;margin:6px 0;padding:14px;border-radius:12px;border:1px solid #2a3346;background:#12161f;color:#e8ecf4;font-size:16px}',
+'button{width:100%;margin-top:8px;padding:14px;border-radius:12px;border:0;background:#4b5bd0;color:#fff;font-size:16px;font-weight:600}',
+'button.alt{background:#1b2230;color:#cfd6e6;font-weight:500}',
+'#m{margin-top:12px;font-size:14px;min-height:20px}.ok{color:#5fd08a}.erro{color:#ff8b8b}',
+'.code{font-size:19px;letter-spacing:2px;color:#fff;word-break:break-all;margin:8px 0}',
+'.hide{display:none}</style>',
+'<div class="w"><h1>Sinal na TV</h1>',
+'<p id="sub">Entre, crie sua conta ou recupere a senha por aqui. A TV segue o que você fizer neste celular.</p>',
+'<div id="fLogin">',
 '<input id="e" type="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="voce@email.com">',
 '<input id="p" type="password" placeholder="sua senha">',
-'<button id="go">Entrar na TV</button><p id="m"></p></div>',
+'<button id="go">Entrar na TV</button>',
+'<button class="alt" id="toCreate">Criar conta</button>',
+'<button class="alt" id="toRecover">Esqueci a senha</button>',
+'</div>',
+'<div id="fCreate" class="hide">',
+'<input id="ce" type="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="seu e-mail">',
+'<input id="cp" type="password" placeholder="senha (minimo 6)">',
+'<input id="cp2" type="password" placeholder="repita a senha">',
+'<button id="cgo">Criar conta e conectar a TV</button>',
+'<div id="codigo"></div>',
+'<button class="alt" id="cBack">Voltar</button>',
+'</div>',
+'<div id="fRecover" class="hide">',
+'<input id="re" type="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="e-mail da conta">',
+'<input id="rc" autocapitalize="characters" spellcheck="false" placeholder="codigo de recuperacao">',
+'<input id="rp" type="password" placeholder="senha nova (minimo 6)">',
+'<input id="rp2" type="password" placeholder="repita a senha nova">',
+'<button id="rgo">Trocar a senha e conectar a TV</button>',
+'<button class="alt" id="rBack">Voltar</button>',
+'</div>',
+'<p id="m"></p></div>',
 '<script>',
 'function el(i){return document.getElementById(i)}function msg(t,c){var m=el("m");m.textContent=t;m.className=c||""}',
 'function b64(u8){var s="";for(var i=0;i<u8.length;i++)s+=String.fromCharCode(u8[i]);return btoa(s)}',
@@ -209,24 +233,64 @@ const TV_HTML = [
 'function enc(obj,kb){var e=new TextEncoder();return crypto.subtle.importKey("raw",fb(kb),"AES-GCM",false,["encrypt"]).then(function(k){',
 ' var iv=crypto.getRandomValues(new Uint8Array(12));return crypto.subtle.encrypt({name:"AES-GCM",iv:iv},k,e.encode(JSON.stringify(obj))).then(function(ct){',
 '  var o=new Uint8Array(12+ct.byteLength);o.set(iv,0);o.set(new Uint8Array(ct),12);return b64(o)})})}',
+'function dec(str,kb){return crypto.subtle.importKey("raw",fb(kb),"AES-GCM",false,["decrypt"]).then(function(k){',
+' var a=fb(str),iv=a.slice(0,12),ct=a.slice(12);return crypto.subtle.decrypt({name:"AES-GCM",iv:iv},k,ct)}).then(function(b){return JSON.parse(new TextDecoder().decode(b))})}',
+'function post(path,body){return fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){return {s:r.status,j:j}})})}',
 'var T=new URLSearchParams(location.search).get("t")||"";',
-'if(!T)msg("Abra esta pagina pelo QR que aparece na TV.","erro");',
+'var CR="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";',
+'function novoCodigo(){var a=[];var r=crypto.getRandomValues(new Uint8Array(20));for(var i=0;i<20;i++)a.push(CR[r[i]%CR.length]);',
+' var s=a.join("");return [s.slice(0,4),s.slice(4,8),s.slice(8,12),s.slice(12,16),s.slice(16,20)].join("-")}',
+'function mostra(id){["fLogin","fCreate","fRecover"].forEach(function(x){el(x).className=(x===id?"":"hide")})}',
+'function erro(e){return e==="nao_encontrado"?"E-mail nao encontrado. Confira ou crie a conta.":e==="senha_errada"?"Senha errada.":',
+' e==="pendente"?"Conta aguardando aprovacao do administrador.":e==="codigo_invalido"?"O codigo da TV expirou. Feche e abra a tela de entrar na TV.":',
+' e==="muitas_tentativas"?"Muitas tentativas. Espere alguns minutos.":e==="email_temporario"?"Esse e-mail nao vale: use um e-mail de verdade.":',
+' e==="usuario_existe"?"Esse e-mail ja tem conta. Use Entrar.":e==="sem_codigo"?"Essa conta nao tem codigo de recuperacao.":',
+' e==="codigo_errado"?"Esse codigo nao confere com a conta.":"Nao deu certo: "+e}',
+'function conecta(mail,pass,aviso){var ver,key,wk;return pb(pass,"sinal-auth|"+mail).then(function(v){ver=v;return pb(pass,"sinal-e2e|"+mail)})',
+' .then(function(k){key=k;return pb(T,"sinal-pair")}).then(function(w){wk=w;return enc({key:key},wk)}).then(function(wrapped){',
+'  return post("/api/pair/login",{pairToken:T,email:mail,auth:ver,wrapped:wrapped})}).then(function(o){',
+'  if(o.s===200){msg(aviso||"Pronto! A TV ja esta entrando na sua conta. Pode fechar esta pagina.","ok");return true}',
+'  if(o.j.error==="pendente"){post("/api/pair/state",{pairToken:T,state:"pending",email:mail});msg("Conta criada. A TV esta esperando a aprovacao do administrador. Deixe esta pagina aberta que eu aviso quando liberar.","");',
+'   esperaAprovacao(mail,pass);return false}',
+'  msg(erro(o.j.error),"erro");return false})}',
+'function esperaAprovacao(mail,pass){var t=setInterval(function(){pb(pass,"sinal-auth|"+mail).then(function(v){return post("/api/login",{email:mail,auth:v,device:"TV"})})',
+' .then(function(o){if(o.s===200){clearInterval(t);conecta(mail,pass,"Aprovado! A TV ja esta entrando na sua conta.")}}).catch(function(){})},8000)}',
 'el("go").onclick=function(){var mail=(el("e").value||"").trim().toLowerCase(),pass=el("p").value||"";',
 ' if(!/^[^@\\s]{1,64}@[^@\\s]{1,}\\.[a-z]{2,}$/.test(mail)){msg("Digite um e-mail valido.","erro");return}',
 ' if(pass.length<6){msg("A senha precisa de 6 ou mais.","erro");return}',
-' if(!window.crypto||!crypto.subtle){msg("Este navegador nao consegue conectar. Abra no Chrome ou Safari.","erro");return}',
-' msg("Conectando...");el("go").disabled=true;',
-' var ver,key,wk;pb(pass,"sinal-auth|"+mail).then(function(v){ver=v;return pb(pass,"sinal-e2e|"+mail)}).then(function(k){key=k;return pb(T,"sinal-pair")})',
-' .then(function(w){wk=w;return enc({key:key},wk)}).then(function(wrapped){',
-'  return fetch("/api/pair/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({pairToken:T,email:mail,auth:ver,wrapped:wrapped})})',
-' }).then(function(r){return r.json().then(function(j){return {s:r.status,j:j}})})',
-' .then(function(o){el("go").disabled=false;',
-'  if(o.s===200){msg("Pronto! A TV ja esta entrando na sua conta. Pode fechar esta pagina.","ok");el("go").textContent="Conectado";return}',
-'  var e=o.j.error||"";msg(e==="nao_encontrado"?"E-mail nao encontrado. Confira ou crie a conta no app.":',
-'   e==="senha_errada"?"Senha errada.":e==="pendente"?"Essa conta ainda aguarda a aprovacao do administrador.":',
-'   e==="codigo_invalido"?"O codigo da TV expirou. Gere outro na TV.":e==="muitas_tentativas"?"Muitas tentativas. Espere alguns minutos.":',
-'   e==="email_temporario"?"Esse e-mail nao vale: use um e-mail de verdade.":"Nao conectou: "+e,"erro")})',
-' .catch(function(){el("go").disabled=false;msg("Nao conectou. Confira a internet e tente de novo.","erro")})}',
+' msg("Conectando...");conecta(mail,pass)}',
+'el("toCreate").onclick=function(){mostra("fCreate");msg("")}',
+'el("toRecover").onclick=function(){mostra("fRecover");msg("")}',
+'el("cBack").onclick=function(){mostra("fLogin");msg("")}',
+'el("rBack").onclick=function(){mostra("fLogin");msg("")}',
+'el("cgo").onclick=function(){var mail=(el("ce").value||"").trim().toLowerCase(),p1=el("cp").value||"",p2=el("cp2").value||"";',
+' if(!/^[^@\\s]{1,64}@[^@\\s]{1,}\\.[a-z]{2,}$/.test(mail)){msg("Digite um e-mail valido.","erro");return}',
+' if(p1.length<6){msg("A senha precisa de 6 ou mais.","erro");return}',
+' if(p1!==p2){msg("As senhas nao sao iguais.","erro");return}',
+' msg("Criando a conta...");var cod=novoCodigo(),ver,key,recA,recW;',
+' pb(p1,"sinal-auth|"+mail).then(function(v){ver=v;return pb(p1,"sinal-e2e|"+mail)}).then(function(k){key=k;return pb(cod,"sinal-rec|"+mail)})',
+' .then(function(rv){recA=rv;return enc({key:key},rv)}).then(function(w){recW=w;return post("/api/signup",{email:mail,auth:ver,recAuth:recA,recWrap:recW,device:"TV"})})',
+' .then(function(o){if(o.s!==200){msg(erro(o.j.error),"erro");return}',
+'  el("codigo").innerHTML="<b>Guarde este codigo de recuperacao:</b><div class=\\"code\\">"+cod+"</div><span style=\\"color:#9aa6bd;font-size:13px\\">Ele e o unico jeito de voltar a conta se esquecer a senha.</span>";',
+'  if(o.j.pending){post("/api/pair/state",{pairToken:T,state:"pending",email:mail});esperaAprovacao(mail,p1);return}',
+'  conecta(mail,p1,"Conta criada e TV conectada. Guarde o codigo acima.")})}',
+'el("rgo").onclick=function(){var mail=(el("re").value||"").trim().toLowerCase(),cod=(el("rc").value||"").trim().toUpperCase(),p1=el("rp").value||"",p2=el("rp2").value||"";',
+' if(!/^[^@\\s]{1,64}@[^@\\s]{1,}\\.[a-z]{2,}$/.test(mail)){msg("Digite o e-mail da conta.","erro");return}',
+' if(cod.replace(/[^A-Z0-9]/g,"").length<12){msg("Digite o codigo de recuperacao completo.","erro");return}',
+' if(p1.length<6){msg("A senha nova precisa de 6 ou mais.","erro");return}',
+' if(p1!==p2){msg("As senhas nao sao iguais.","erro");return}',
+' msg("Trocando a senha...");var rv,velha,rt,rev,pacote;',
+' pb(cod,"sinal-rec|"+mail).then(function(v){rv=v;return post("/api/recover/begin",{email:mail,recAuth:v})})',
+' .then(function(o){if(o.s!==200){msg(erro(o.j.error),"erro");return Promise.reject("fim")}',
+'  rt=o.j.token;return dec(o.j.recWrap||"",rv).then(function(w){velha=w.key})})',
+' .then(function(){return fetch("/api/data",{headers:{authorization:"Bearer "+rt}}).then(function(r){return r.json()})})',
+' .then(function(d){rev=d.rev||0;if(!d.blob)return null;return dec(d.blob,velha).catch(function(){return null})})',
+' .then(function(p){pacote=p||{v:3,playlists:[],profiles:[],deleted:[]};return pb(p1,"sinal-e2e|"+mail)})',
+' .then(function(nova){return pb(cod,"sinal-rec|"+mail).then(function(v2){return enc({key:nova},v2).then(function(w2){',
+'  return enc(pacote,nova).then(function(blob){return pb(p1,"sinal-auth|"+mail).then(function(nv){',
+'   return post("/api/recover/finish",{rtoken:rt,newAuth:nv,blob:blob,rev:rev,recWrap:w2,device:"TV"})})})})})})',
+' .then(function(o){if(!o||o.s!==200){msg(erro(o&&o.j&&o.j.error||"sem_recuperacao"),"erro");return}conecta(mail,p1,"Senha trocada e TV conectada.")})',
+' .catch(function(e){if(e!=="fim")msg("Nao deu certo: "+e,"erro")})}',
 '</script></html>'
 ].join('\n');
 
@@ -441,6 +505,21 @@ export default {
       }
       /* 1.9.164: o celular (sem estar logado) manda e-mail, senha verificada e a chave
          embrulhada para a TV que esta esperando. */
+      /* 1.9.165: o celular avisa a TV o que aconteceu (conta criada, esperando aprovacao) */
+      if (p === '/api/pair/state' && req.method === 'POST') {
+        const pt = String(body.pairToken || '');
+        const stt = String(body.state || '').slice(0, 20);
+        if (!pt || !stt) return json(400, { error: 'dados' });
+        const ip = req.headers.get('cf-connecting-ip') || 'x';
+        if (!rateMem(ip, 30, 'pairstate')) return json(429, { error: 'muitas' });
+        const k = 'pair:' + pt;
+        const pr = await KV.get(k, 'json');
+        if (!pr || pr.exp < Date.now()) return json(404, { error: 'codigo_invalido' });
+        pr.state = stt;
+        pr.stateEmail = String(body.email || '').toLowerCase().slice(0, 120);
+        await KV.put(k, JSON.stringify(pr), { expirationTtl: 900 });
+        return json(200, { ok: true });
+      }
       if (p === '/api/pair/login' && req.method === 'POST') {
         const pt = String(body.pairToken || '');
         const u = String(body.email || '').toLowerCase().trim();
@@ -484,7 +563,7 @@ export default {
         const k = 'pair:' + (url.searchParams.get('t') || '');
         const pr = await KV.get(k, 'json');
         if (!pr || pr.exp < Date.now()) return json(404, { error: 'expirado' });
-        if (!pr.claimed) return json(200, { status: 'pending' });
+        if (!pr.claimed) return json(200, pr.state ? { status: 'state', state: pr.state, email: pr.stateEmail || '' } : { status: 'pending' });
         await KV.delete(k);
         if (p === '/api/list/poll') return json(200, { status: 'ok', wrapped: pr.claimed.wrapped });
         const s = await newSession(KV, pr.claimed.by, 'TV');

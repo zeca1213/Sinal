@@ -1332,7 +1332,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.165';
+  window.SINAL_VER = '1.9.166';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -11807,6 +11807,13 @@
       if (sc) sc.textContent = r.short || '';
       gatePairTimer = setInterval(function () {
         api('/api/pair/poll?t=' + encodeURIComponent(gatePairTok), { auth: false }).then(function (q) {
+          /* 1.9.165: o celular pode criar a conta e ela ficar esperando aprovacao -
+             a TV mostra a espera e continua consultando, porque o celular conecta
+             a TV assim que o administrador liberar. */
+          if (q && q.status === 'state') {
+            if (q.state === 'pending') { acct.pending = q.email || ''; acct.pendingPass = ''; renderGate(); renderAcct(); }
+            return;
+          }
           if (!q || q.status !== 'ok') return;
           gatePairStop();
           deriveKeyB64(gatePairTok, 'sinal-pair').then(function (pk) {
