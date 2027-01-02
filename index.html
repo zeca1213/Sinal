@@ -254,6 +254,9 @@
   #gsearch .gscard:focus{outline:none}
   #gsearch .gscard:focus .gsimg{box-shadow:0 0 0 3px rgba(124,140,255,.7);border-color:#7c8cff}
   #gsearch .gscard:focus .gsname{color:#fff}
+  /* 1.9.190: linha dos 5 ultimos nomes pesquisados */
+  #gsearch .gsrec{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px}
+  #gsearch .gsrec .btn{height:32px;font-size:13px;padding:0 12px;border-radius:8px}
   .gupd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px;
     padding:4px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);
     font-size:12.5px;color:var(--ink-2)}
@@ -901,9 +904,6 @@
     <input id="q" type="search" placeholder="Buscar canal" autocomplete="off" aria-label="Buscar canal">
   </label>
   <div class="bar-actions">
-    <button class="btn" id="btnProf" title="Perfis">
-      <span class="av" id="profAv">E</span><span id="profName">Eu</span>
-    </button>
     <button class="btn" id="btnTvMode" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8"/></svg>
       <span>Modo TV</span>
@@ -923,6 +923,10 @@
     <button class="btn" id="btnLists" onclick="window.sinalTap&&window.sinalTap('lists')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
       <span>Listas</span>
+    </button>
+    <!-- 1.9.184 (ele: seta na foto): o perfil vai para o FIM da barra -->
+    <button class="btn" id="btnProf" title="Perfis">
+      <span class="av" id="profAv">E</span><span id="profName">Eu</span>
     </button>
   </div>
 </header>
@@ -1126,6 +1130,8 @@
       <span class="fine" id="gsVal" style="margin:0">sem nome</span>
     </div>
     <input id="gsIn" class="tvin" placeholder="canal, filme ou série" autocapitalize="off" spellcheck="false" hidden>
+    <!-- 1.9.190 (ele): os 5 ultimos nomes pesquisados, logo abaixo da caixa -->
+    <div class="gsrec" id="gsRec" hidden></div>
     <div id="gsRes"></div>
     <div class="row" style="margin-top:10px"><button class="btn ghost" id="gsClose">Fechar</button></div>
   </div>
@@ -1383,7 +1389,7 @@
 
   /* 1.9.164 (pedido dele): a lista de exemplo do Brasil saiu do app. */
   var BR_LIST = '';
-  window.SINAL_VER = '1.9.182';
+  window.SINAL_VER = '1.9.200';
   var K_PL = 'sinal.playlists.v1';
   var K_CACHE = 'sinal.cache.v1';
   var K_META = 'sinal.meta.v2';
@@ -2347,6 +2353,32 @@
   }
   /* usa a copia local quando ja existe e dispara o download/guarda na primeira vez */
   /* 1.9.174: capa que o TMDB ja devolveu para este titulo (cache do vodMeta) */
+  /* 1.9.195 (ele: "nas series muitas capas nao abrem", filmes normais): as series nao
+     trazem logo na lista, entao a capa vem do TMDB - e a imagem vem do image.tmdb.org.
+     Se o aparelho nao conseguir baixar essa imagem, o cartao pede a MESMA imagem pelo
+     rele antes de desistir e mostrar a letra. */
+  var COV_ERR = 0, COV_FIX = 0;
+  function covRelayFix(img) {
+    try {
+      if (typeof relayOn !== 'function' || !relayOn()) { COV_ERR++; return false; }
+      var s = String((img && img.getAttribute('src')) || '');
+      var m = s.match(/^https?:\/\/image\.tmdb\.org\/(.+)$/);
+      if (!m || img.getAttribute('data-rl') === '1') { COV_ERR++; return false; }
+      img.setAttribute('data-rl', '1');
+      img.style.display = '';
+      img.src = srv() + '/img/' + m[1];
+      COV_FIX++;
+      return true;
+    } catch (eCVF) { return false; }
+  }
+  window.__cvr = covRelayFix;
+  /* ---------------- ordenacao por nota do TMDB (1.9.198) ---------------- */
+  var TOPMAP = null;
+  function rateOn() {
+    /* 1.9.200: le a preferencia gravada direto (o cache em state ficava fora de sincronia
+       com o cartao quando ele desligava a ordenacao) */
+    try { return localStorage.getItem('sinal.brate.v1') !== '0'; } catch (eRO) { return true; }
+  }
   function artOfItem(ch) {
     try {
       var m = VOD_META[normalize(String(ch.title || ch.name || ''))];
@@ -2355,13 +2387,48 @@
     return '';
   }
   var ART_FILL_BUSY = 0;
-  /* busca a capa dos cartoes visiveis que nao tem logo nem arte guardada (no maximo 8 por tela) */
+  var ART_FILL_AGENDA = 0;
+  var ART_FILL_T0 = 0;
+  /* 1.9.195: o rele tem limite de consultas por minuto e, quando estourava, o TMDB
+     respondia 429 e a capa nao entrava. O app agora se segura sozinho. */
+  var TMDB_WIN = [];
+  function tmdbBudget() {
+    var now = Date.now();
+    while (TMDB_WIN.length && now - TMDB_WIN[0] > 60000) TMDB_WIN.shift();
+    if (TMDB_WIN.length >= 90) return false;
+    TMDB_WIN.push(now);
+    return true;
+  }
+  /* serie e serie: uma consulta (/search/tv) em vez de tres, e sem pedir trailer,
+     que so serve na ficha do titulo. */
+  function artMetaOpts() {
+    if (state.mode === 'series' && !state.bSeriesOpen) return { tvOnly: true, noVideos: true, noWiki: true, artOnly: true };
+    if (state.mode === 'movie') return { movieOnly: true, noVideos: true, noWiki: true, artOnly: true };
+    return { noVideos: true, noWiki: true, artOnly: true };
+  }
+  /* 1.9.194 (ele: "as series nao tao baixando as capas" numa tela com muitos cartoes): o
+     limite era 8 capas por desenho - tela cheia de serie ficava quase toda sem capa e
+     nada continuava depois. Agora enche ate 30 por passada e, se sobrar cartao, chama de
+     novo em pedacos (sem travar o aparelho). */
   function artFill() {
     try {
-      if (ART_FILL_BUSY > 2) return;
+      try { vodMetaStore(); } catch (eAF9) {}
+      /* 1.9.196: rede de seguranca - se algum pedido nunca responder, o contador nao
+         pode travar a fila para sempre (era o que deixava a tela parada em 6 capas). */
+      if (ART_FILL_BUSY > 6) {
+        if (!ART_FILL_T0) ART_FILL_T0 = Date.now();
+        else if (Date.now() - ART_FILL_T0 > 20000) { ART_FILL_BUSY = 0; ART_FILL_T0 = 0; }
+        setTimeout(function () { try { artFill(); } catch (eAFa) {} }, 600);
+        return;
+      }
+      ART_FILL_T0 = 0;
       var cards = document.querySelectorAll('#grid .bposter[data-bch]');
-      var n = 0;
-      for (var i = 0; i < cards.length && n < 8; i++) {
+      var opt = artMetaOpts();
+      var n = 0, sobra = 0, comCapa = 0;
+      for (var i0 = 0; i0 < cards.length; i0++) {
+        if (cards[i0].querySelector && cards[i0].querySelector('.bposterimg img')) comCapa++;
+      }
+      for (var i = 0; i < cards.length && n < 30; i++) {
         var c = cards[i];
         if (!c.querySelector) continue;
         if (c.querySelector('.bposterimg img')) continue;
@@ -2372,7 +2439,10 @@
         var tt = String(pch.title || pch.name || '');
         if (!tt) continue;
         var kk = normalize(tt);
-        if (VOD_META[kk]) continue;
+        var mM = VOD_META[kk];
+        if (mM && (mM.loading || mM.art || mM.desc || mM.yt)) continue;
+        if (mM && mM.at && (Date.now() - mM.at) < (mM.err ? 2 : 10) * 60000) continue;
+        if (!tmdbBudget()) { sobra++; break; }
         n++; ART_FILL_BUSY++;
         (function (card, title) {
           try {
@@ -2388,13 +2458,41 @@
               img.decoding = 'async';
               img.alt = '';
               try { img.referrerPolicy = 'no-referrer'; } catch (eAF2) {}
+              img.onerror = function () {
+                try {
+                  if (covRelayFix(img)) return;
+                  img.style.display = 'none';
+                  var bph2 = box.querySelector('.bph');
+                  if (bph2) bph2.style.display = 'block';
+                } catch (eAF5) {}
+              };
               var bph = box.querySelector('.bph');
               if (bph) bph.style.display = 'none';
               box.insertBefore(img, box.firstChild);
-            });
+            }, opt);
           } catch (eAF3) { ART_FILL_BUSY--; }
         })(c, tt);
       }
+      for (var j = 0; j < cards.length; j++) {
+        var cj = cards[j];
+        if (!cj.querySelector) continue;
+        if (cj.querySelector('.bposterimg img')) continue;
+        var pj2 = +cj.getAttribute('data-bch');
+        var pch2 = null;
+        try { pch2 = browseList().list[pj2]; } catch (eAFc) { pch2 = null; }
+        if (!pch2 || pch2.logo) continue;
+        var mk2 = normalize(String(pch2.title || pch2.name || ''));
+        var mE2 = VOD_META[mk2];
+        if (mE2 && (mE2.loading || mE2.art || mE2.desc || mE2.yt)) continue;
+        if (mE2 && mE2.at && (Date.now() - mE2.at) < (mE2.err ? 2 : 10) * 60000) continue;
+        sobra++;
+        break;
+      }
+      if (sobra && !ART_FILL_AGENDA) {
+        ART_FILL_AGENDA = 1;
+        setTimeout(function () { ART_FILL_AGENDA = 0; try { artFill(); } catch (eAFb) {} }, 1200);
+      }
+      try { diag('capa:cartoes', comCapa + '/' + cards.length + ' com capa · ' + n + ' buscando · ' + sobra + ' na fila' + (COV_ERR ? ' · imagem falhou ' + COV_ERR + ' (rele ' + COV_FIX + ')' : '')); } catch (eAF6) {}
     } catch (eAF0) {}
   }
   function covSrc(u) {
@@ -2763,7 +2861,15 @@
        indice, para o agrupamento de series ser guardado com o id certo. */
     state.loaded = pl.id;
     state.serIdxTag = '';
-    try { state.loading = false; syncLoadSig(); } catch (eLS3) {}
+    /* 1.9.191 (ele: "acaba a imagem do carregando, ainda fica um tempinho, ai a barra
+       volta, demora mais um pouco e libera"): a gravacao da copia guardada acendia o
+       aviso de novo logo depois de ele apagar. Agora o aviso segue ligado direto do
+       comeco ate a gravacao terminar - uma passada so. O tempo limite abaixo evita que
+       ele fique preso se a gravacao nao rodar. */
+    try { state.loading = false; state.bootBusy = true; syncLoadSig(); } catch (eLS3) {}
+    setTimeout(function () {
+      try { if (state.bootBusy && !state.loading) { state.bootBusy = false; syncLoadSig(); } } catch (eLS3c) {}
+    }, 40000);
     var tI0 = Date.now();
     buildIndexes();
     try { diag('boot:indices', (Date.now() - tI0) + ' ms'); } catch (eBI0) {}
@@ -2816,6 +2922,7 @@
                 diag('copia:2-idb', (Date.now() - _tS2) + ' ms');
                 diag('boot:salvou', (okB ? 'IndexedDB' : 'sem IndexedDB') + ' · ' + (Date.now() - (state.bootT0 || Date.now())) + ' ms');
                 try { state.bootBusy = false; syncLoadSig(); } catch (eSB3) {}
+                setTimeout(function () { try { topMapFetch(); } catch (eTFB) {} }, 2500);
               }).catch(function () { try { state.bootBusy = false; syncLoadSig(); } catch (eSB4) {} });
           } catch (eSB1) { diag('boot:salvou', 'falhou'); try { state.bootBusy = false; syncLoadSig(); } catch (eSB5) {} }
         }
@@ -4145,6 +4252,9 @@
     
     html += '<button class="chip" data-g="all" aria-selected="' + (state.section === 'all' && state.group === 'all') + '">' +
       (state.mode === 'series' ? 'Todas' : 'Tudo') + '<b>' + inMode + '</b></button>';
+    if (state.mode === 'movie' || state.mode === 'series') {
+      html += '<button class="chip' + (rateOn() ? ' on' : '') + '" data-rate="1" aria-selected="' + (rateOn() ? 'true' : 'false') + '">Nota TMDB<b>' + (rateOn() ? '\u2713' : '') + '</b></button>';
+    }
     groups.forEach(function (g) {
       html += '<button class="chip" data-g="' + esc(g.name) + '" aria-selected="' + (state.group === g.name) + '">' +
         esc(g.name) + '<b>' + g.count + '</b></button>';
@@ -5318,7 +5428,10 @@
           var epQ = seriesMark(ch.name, ch.tvgName, ch.groupLabel);
           if (epQ && epQ.title) sR = normalize(epQ.title);
         } catch (eQ) { sR = ''; }
-        if (sN.indexOf(qq) < 0 && sT.indexOf(qq) < 0 && sG.indexOf(qq) < 0 && (!sR || sR.indexOf(qq) < 0)) continue;
+        /* 1.9.186: em serie vale so o titulo da serie (nome do episodio nao conta).
+           1.9.192: as palavras podem vir em qualquer ordem. */
+        if (sR) { if (!gsWordsHit(sR, qq)) continue; }
+        else if (!gsWordsHit(sN, qq) && !gsWordsHit(sT, qq) && !gsWordsHit(sG, qq)) continue;
       }
       var ukey = (ch.url || '') + '|' + (ch.name || '');
       if (seen[ukey]) continue;
@@ -5533,7 +5646,72 @@
         try { diag('kids:lista', list.length + ' de ' + nAntesL + ' (' + state.mode + ')'); } catch (eKL2) {}
       }
     } catch (eKF0) {}
+    /* 1.9.198 (pedido dele): ordem pela nota do TMDB nas telas de Filmes e Series.
+       So age quando ha nota para uma parte razoavel da tela; sem isso a ordem normal fica. */
+    if (rateOn() && (state.mode === 'movie' || state.mode === 'series') && !state.bSeriesOpen) {
+      try { list = rateSort(list); } catch (eRS0) {}
+    }
     return { base: base, cats: cats, cat: cat, list: list };
+  }
+
+  /* ---------------- nota do TMDB (1.9.198) ---------------- */
+  function topMapStore() {
+    if (TOPMAP) return TOPMAP;
+    var m = {};
+    try {
+      var a = JSON.parse(localStorage.getItem('sinal.topmap.movie.v1') || 'null');
+      var b = JSON.parse(localStorage.getItem('sinal.topmap.tv.v1') || 'null');
+      if (a && a.map) { for (var k in a.map) { if (Object.prototype.hasOwnProperty.call(a.map, k)) m[k] = a.map[k]; } }
+      if (b && b.map) { for (var k2 in b.map) { if (Object.prototype.hasOwnProperty.call(b.map, k2)) m[k2] = Math.max(m[k2] || 0, b.map[k2]); } }
+    } catch (eTM) {}
+    TOPMAP = m;
+    return m;
+  }
+  function itemRate(ch) {
+    try {
+      var t = String(ch && (ch.title || ch.name) || '');
+      if (!t) return 0;
+      var vm = VOD_META[normalize(t)];
+      if (vm && vm.rate) return +vm.rate;
+      var map = topMapStore();
+      var k1 = normalize(t);
+      if (map[k1]) return +map[k1];
+      var k2 = cleanTitleLoose(cleanTitle(t).q);
+      if (k2 && map[k2]) return +map[k2];
+    } catch (eIR) {}
+    return 0;
+  }
+  function rateSort(list) {
+    if (!list || !list.length) return list;
+    var arr = [], com = 0;
+    for (var i = 0; i < list.length; i++) {
+      var r = itemRate(list[i]);
+      if (r > 0) com++;
+      arr.push({ ch: list[i], i: i, r: r });
+    }
+    /* mapa vazio ou quase: nao mexe na ordem que ele ja conhece */
+    if (com < 3 || com < list.length * 0.08) return list;
+    arr.sort(function (a, b) { return (b.r - a.r) || (a.i - b.i); });
+    return arr.map(function (x) { return x.ch; });
+  }
+  /* busca o mapa uma vez por dia, depois da tela pronta (nao pesa a abertura) */
+  function topMapFetch() {
+    try { if (!relayOn()) return; } catch (eTF0) { return; }
+    ['movie', 'tv'].forEach(function (tp) {
+      var key = 'sinal.topmap.' + tp + '.v1';
+      var cur = null;
+      try { cur = JSON.parse(localStorage.getItem(key) || 'null'); } catch (eTF1) {}
+      if (cur && cur.at && cur.map && (Date.now() - cur.at) < 86400000) return;
+      var t0 = Date.now();
+      httpText(srv() + '/top/map?type=' + tp, 30000).then(function (t) {
+        var j = null; try { j = JSON.parse(t); } catch (eTF2) { j = null; }
+        if (!j || !j.map) return;
+        try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), map: j.map })); } catch (eTF3) {}
+        TOPMAP = null;
+        try { diag('nota:mapa', tp + ' ' + Object.keys(j.map).length + ' em ' + (Date.now() - t0) + ' ms'); } catch (eTF4) {}
+        try { if (state.view === 'browse') render(); } catch (eTF5) {}
+      }).catch(function (e) { try { diag('nota:mapa', tp + ' falhou ' + ((e && e.message) || '')); } catch (eTF6) {} });
+    });
   }
 
   /* Progresso do que ja foi visto: mesma marca usada em "Continuar assistindo". */
@@ -5955,7 +6133,7 @@
                a lista dele nao traz tvg-logo nas series; a capa vem do TMDB quando abre.
                Agora a capa ja conhecida (cache do TMDB) tambem aparece no cartao. */
             var cv = pch.logo ? covSrc(pch.logo) : artOfItem(pch);
-            if (cv) return '<img src="' + esc(cv) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="window.__cv&&window.__cv(1)" onerror="window.__cv&&window.__cv(0);this.style.display=\'none\';var bL=this.parentNode.querySelector(\'.bph\');if(bL)bL.style.display=\'block\'">' +
+            if (cv) return '<img src="' + esc(cv) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="window.__cv&&window.__cv(1)" onerror="window.__cv&&window.__cv(0);if(!(window.__cvr&&window.__cvr(this))){this.style.display=\'none\';var bL=this.parentNode.querySelector(\'.bph\');if(bL)bL.style.display=\'block\'}">' +
               '<span class="bph" style="display:none">' + esc(String(pch.title || pch.name || '?').slice(0, 1)) + '</span>';
             return '<span class="bph">' + esc(String(pch.title || pch.name || '?').slice(0, 1)) + '</span>';
           })() +
@@ -6447,7 +6625,11 @@
       for (var i = 0; i < ks.length; i++) {
         var e = o[ks[i]];
         if (!e) continue;
-        var ttl = (e.desc || e.yt) ? 45 * 86400000 : 5 * 86400000;
+        /* 1.9.183 (ele: "as imagens das series do kids nao tao baixando"): quando a busca
+           nao achava nada, a marca ficava 5 dias e a capa nunca mais era tentada. Agora
+           a marca vazia vale 30 minutos e a busca volta. */
+        var temAlgo = !!(e.desc || e.yt || e.art);
+        var ttl = temAlgo ? ((e.desc || e.yt) ? 45 * 86400000 : 5 * 86400000) : 30 * 60000;
         if (!e.at || (now - e.at) > ttl) continue;
         VOD_META[ks[i]] = e;
       }
@@ -6535,6 +6717,28 @@
     n0 = n0.replace(VOD_JUNK, ' ').replace(/\s+/g, ' ').trim();
     return { q: n0, year: yr };
   }
+  /* 1.9.195: forma "solta" do titulo, usada SO quando a forma normal nao acha nada.
+     A lista dele gruda lixo de temporada no nome ("Breaking Bad 1ª", "Peppa Pig 1
+     Peppa Pig", "Elite Temporada 2") e o TMDB nao acha assim - era isso que deixava
+     a capa das series lenta: cada titulo errado gastava 9 s no TMDB mais 20 s na
+     Wikipedia antes de desistir. */
+  function cleanTitleLoose(q) {
+    var t = String(q || '');
+    t = t.replace(/\b\d{1,2}\s*[\u00aa\u00ba]\b/g, ' ');
+    t = t.replace(/\b(?:temporada|season)\s*\d{1,2}\b/g, ' ');
+    t = t.replace(/\b\d{1,2}\s*(?:temporada|season)\b/g, ' ');
+    t = t.replace(/\b(?:s|t)\s*0?\d{1,2}\b/gi, ' ');
+    /* numero solto no fim ("breaking bad 1"): e temporada, nao faz parte do nome */
+    t = t.replace(/\s+\d{1,2}\s*[a\u00e3]?\s*$/, ' ');
+    t = t.replace(/\s+/g, ' ').trim();
+    var w = t.split(' ');
+    if (w.length >= 4 && w.length % 2 === 0) {
+      var h = w.length / 2, same = true;
+      for (var i = 0; i < h; i++) { if (w[i] !== w[i + h]) { same = false; break; } }
+      if (same) t = w.slice(0, h).join(' ');
+    }
+    return t.replace(/\s+/g, ' ').trim();
+  }
   function pickTmdbResult(results, want, year) {
     if (!results || !results.length) return null;
     var best = null, bestScore = -1;
@@ -6560,31 +6764,41 @@
     if (!best || bestScore < 6) return null;
     return best;
   }
-  function vodMetaTmdb(title, k, done) {
+  function vodMetaTmdb(title, k, done, opt) {
+    opt = opt || {};
     var ct = cleanTitle(title);
     if (!ct.q || ct.q.length < 2) { done({ tried: true }); return; }
+    var hadErr = false;
     var triedTv = false;
     function tryMovie(q, withYear) {
       var path = '/search/movie?query=' + encodeURIComponent(q) + (withYear && ct.year ? '&year=' + ct.year : '');
       return httpText(tmdbUrl(path), 12000).then(function (t) {
         var j = null; try { j = JSON.parse(t); } catch (e) {}
         return pickTmdbResult((j && j.results) || [], normTitle(q), ct.year);
-      }).catch(function () { return null; });
+      }).catch(function () { hadErr = true; return null; });
     }
     function tryTv(q, withYear) {
       return httpText(tmdbUrl('/search/tv?query=' + encodeURIComponent(q) + (withYear && ct.year ? '&first_air_date_year=' + ct.year : '')), 12000).then(function (t) {
         var j = null; try { j = JSON.parse(t); } catch (e) {}
         var r = pickTmdbResult((j && j.results) || [], normTitle(q), ct.year);
         return r ? { tv: r } : null;
-      }).catch(function () { return null; });
+      }).catch(function () { hadErr = true; return null; });
+    }
+    function fail() {
+      /* 1.9.195: falha de rede/429 NAO pode virar "ja tentei, nao tem" - antes ficava
+         guardado e o titulo nunca mais era procurado. Isso marcado, volta em 2 minutos. */
+      tmdbFinish(hadErr ? { tried: true, err: 1 } : { tried: true });
     }
     function finish(r, isTv) {
-      if (!r) { diag('vod:tmdb', 'sem titulo confirmado'); done({ tried: true }); return; }
+      if (!r) { diag('vod:tmdb', 'sem titulo confirmado'); fail(); return; }
       var base = { tried: true, desc: String(r.overview || '').trim(),
         rate: (typeof r.vote_average === 'number' && r.vote_average > 0) ? r.vote_average : '',
         art: r.poster_path ? ('https://image.tmdb.org/t/p/w342' + r.poster_path) : '',
         src: 'tmdb', id: r.id, tmdbTitle: r.title || r.name || '',
         original: r.original_title || r.original_name || '', year: String(r.release_date || r.first_air_date || '').slice(0, 4) };
+      /* 1.9.195: enchendo cartao de capa so a capa importa; o trailer e o resumo ficam
+         para quando o titulo e aberto (economiza 1 consulta por titulo). */
+      if (opt.noVideos) { diag('vod:tmdb', 'ok' + (base.art ? ' capa' : '')); tmdbFinish(base); return; }
       httpText(tmdbUrl((isTv ? '/tv/' : '/movie/') + r.id + '/videos'), 12000).then(function (t2) {
         var j2 = null; try { j2 = JSON.parse(t2); } catch (e) {}
         var vids = (j2 && j2.results) || [];
@@ -6605,30 +6819,45 @@
       if (tmdbDone) return;
       tmdbDone = true;
       diag('vod:tmdb', 'tempo esgotado');
-      done({ tried: true, error: true });
-    }, 9000);
+      done({ tried: true, error: true, err: 1 });
+    }, (opt.artOnly ? 8000 : 12000));
     function tmdbFinish(obj) {
       if (tmdbDone) return;
       tmdbDone = true;
       try { clearTimeout(tmdbGuard); } catch (eTG) {}
       done(obj);
     }
-    Promise.all([tryMovie(ct.q, true), tryTv(ct.q, true)]).then(function (a) {
-      var rM = a[0] || null, rT = (a[1] && a[1].tv) || null;
-      if (rM) { finish(rM, false); return; }
-      if (rT) { finish(rT, true); return; }
-      if (!ct.year) { tmdbFinish({ tried: true }); diag('vod:tmdb', 'sem resultado'); return; }
-      Promise.all([tryMovie(ct.q, false), tryTv(ct.q, false)]).then(function (a2) {
-        var r2 = (a2 && a2[0]) || null;
-        if (r2) { finish(r2, false); return; }
-        var rT2 = (a2 && a2[1] && a2[1].tv) || null;
-        if (rT2) { finish(rT2, true); return; }
-        diag('vod:tmdb', 'sem resultado');
-        tmdbFinish({ tried: true });
-      }).catch(function () { tmdbFinish({ tried: true }); });
+    var wantM = !opt.tvOnly, wantT = !opt.movieOnly;
+    function round(q, withYear) {
+      return Promise.all([wantM ? tryMovie(q, withYear) : Promise.resolve(null), wantT ? tryTv(q, withYear) : Promise.resolve(null)]).then(function (a) {
+        var rM = (a && a[0]) || null;
+        if (rM) { finish(rM, false); return true; }
+        var rT = (a && a[1] && a[1].tv) || null;
+        if (rT) { finish(rT, true); return true; }
+        return false;
+      });
+    }
+    /* 1.9.197: ultima tentativa com o nome limpo de lixo de temporada. Roda SEMPRE que as
+       outras falham (antes so rodava quando o titulo tinha ano, entao "Breaking Bad 1ª"
+       nunca chegava nela e a capa ficava esperando 8 s + 20 s de Wikipedia a toa). */
+    function tryLoose() {
+      var q2 = cleanTitleLoose(ct.q);
+      if (!q2 || q2 === ct.q) { diag('vod:tmdb', 'sem resultado'); fail(); return; }
+      round(q2, false).then(function (ok) {
+        if (!ok) { diag('vod:tmdb', 'sem resultado (solta)'); fail(); }
+      }).catch(function () { fail(); });
+    }
+    round(ct.q, true).then(function (ok) {
+      if (ok) return;
+      if (!ct.year) { tryLoose(); return; }
+      round(ct.q, false).then(function (ok2) {
+        if (ok2) return;
+        tryLoose();
+      }).catch(function () { fail(); });
     }).catch(function (e) {
       diag('vod:tmdb:erro', (e && e.message) || 'falhou');
-      tmdbFinish({ tried: true, error: true });
+      hadErr = true;
+      fail();
     });
   }
   function httpText(url, ms) {
@@ -7013,6 +7242,17 @@
   function closeSec() { secClose2(); }
   function openPinFor(pr, cb) {
     if (!pr || !pr.pin) { if (cb) cb(true); return; }
+    /* 1.9.184 (ele: "ta pedindo a senha pra entrar no perfil do Adm 2 vezes, na segunda
+       ela entra"): sair do infantil pede a senha de adulto e logo depois o perfil pedia a
+       senha dele de novo. Se a MESMA senha foi digitada ha pouco, nao pede outra vez. */
+    try {
+      if (LAST_PIN_OK && (Date.now() - LAST_PIN_OK_AT) < 90000 &&
+          (pinHash2(LAST_PIN_OK) === pr.pin || pinHash(LAST_PIN_OK) === pr.pin)) {
+        LAST_PIN_OK = '';
+        if (cb) cb(true);
+        return;
+      }
+    } catch (ePF0) {}
     PINCHECK = function (v) { return pinHash2(v) === pr.pin || pinHash(v) === pr.pin; };
     openPin('enter', cb, 'prof');
   }
@@ -7051,6 +7291,8 @@
      pergunta de seguranca); 'prof' = senha de um perfil comum (nao tem recuperacao
      aqui: quem reseta e o Adm). */
   var PIN_OWNER = 'dev';
+  /* 1.9.184: ultima senha digitada com sucesso, para nao pedir a mesma duas vezes seguidas */
+  var LAST_PIN_OK = '', LAST_PIN_OK_AT = 0;
   function openPin(mode, cb, owner) {
     PIN_OWNER = (owner === 'prof') ? 'prof' : 'dev';
     /* 1.9.171 (ele: "pediu criar a senha do Adm, depois a pergunta de seguranca e
@@ -7121,6 +7363,7 @@
     }
     if (pinOk(v)) {
       var cb2 = PINCb;
+      LAST_PIN_OK = v; LAST_PIN_OK_AT = Date.now();
       closePin();
       if (cb2) cb2(true);
     } else {
@@ -7306,10 +7549,17 @@
     return VOD_META[k] || null;
   }
 
-  function vodMeta(title, cb) {
+  function vodMeta(title, cb, opt) {
     vodMetaStore();
     var k = normalize(title || '');
-    if (VOD_META[k]) return VOD_META[k];
+    var curM = VOD_META[k];
+    if (curM) {
+      if (curM.loading) return curM;
+      if (curM.art || curM.desc || curM.yt) return curM;
+      /* 1.9.183: ja tentou e nao achou nada; passados 10 minutos tenta de novo.
+         1.9.195: falha (rede/429/tempo) volta em 2 minutos, nao em 10. */
+      if (curM.at && (Date.now() - curM.at) < (curM.err ? 2 : 10) * 60000) return curM;
+    }
     var base = String(title || '').replace(/\((?:19|20)\d{2}\)/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
     if (base.length < 2) { VOD_META[k] = { tried: true }; return VOD_META[k]; }
     VOD_META[k] = { loading: true };
@@ -7323,8 +7573,12 @@
     if (relayOn()) {
       vodMetaTmdb(title, k, function (obj) {
         if (obj && (obj.desc || obj.yt)) { done(obj); return; }
+        if (obj && (obj.art || obj.err)) { done(obj); return; }
+        /* 1.9.195: enchendo cartao de capa nao vale procurar na Wikipedia (duas
+           consultas de ate 10 s cada que nao dao capa) */
+        if (opt && opt.noWiki) { done(obj || { tried: true }); return; }
         vodMetaWiki(title, k, done);
-      });
+      }, opt);
       return VOD_META[k];
     }
     vodMetaWiki(title, k, done);
@@ -9760,6 +10014,15 @@
        no infantil pede a senha do Adm antes de mostrar os perfis. */
     if ($('btnBusca')) $('btnBusca').addEventListener('click', function () { try { gsOpen(); } catch (eGB) {} });
     if ($('gsClose')) $('gsClose').addEventListener('click', function () { try { gsClose(); } catch (eGC) {} });
+    if ($('gsRec')) $('gsRec').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-gsrec]') : null;
+      if (!b) return;
+      var t = b.getAttribute('data-gsrec') || '';
+      var i = $('gsIn');
+      if (i) { i.value = t; i.hidden = false; }
+      try { gsRun(); } catch (eGR2) {}
+      try { var f = document.querySelector('#gsRes [data-gs]') || $('gsClose'); if (f) f.focus(); } catch (eGR3) {}
+    });
     if ($('gsType')) $('gsType').addEventListener('click', function () {
       var i = $('gsIn');
       if (!i) return;
@@ -9817,6 +10080,14 @@
         var sec = b.getAttribute('data-sec');
         state.section = state.section === sec ? 'all' : sec;
         state.group = 'all';
+        resetLimit();
+        render();
+        return;
+      }
+      if (b.getAttribute('data-rate')) {
+        state.bRate = !rateOn();
+        try { localStorage.setItem('sinal.brate.v1', state.bRate ? '1' : '0'); } catch (eBR) {}
+        TOPMAP = null;
         resetLimit();
         render();
         return;
@@ -11362,6 +11633,15 @@
         return 'handled';
       }
       if ($('sec') && !$('sec').hidden) { closeSec(); return 'handled'; }
+      /* 1.9.187 (ele: "quando aperta pra sair de buscar ele ta saindo do app"): a janela
+         da busca nao estava na lista do Voltar - o Voltar pulava ela e fechava o app. */
+      if ($('gsearch') && !$('gsearch').hidden) {
+        /* 1.9.188 (ele: "e na verdade deve voltar pra tela inicial"): Voltar fecha a busca
+           e cai na tela inicial - nunca sai do app. */
+        gsClose();
+        try { state.view = 'home'; render(); focusHomeTile(); } catch (eGH0) {}
+        return 'handled';
+      }
       /* 1.9.42 (item 6): o VOLTAR do controle no Android cai aqui, nao no
          keydown da pagina. Antes ele via o player aberto e fechava TUDO: com a
          lista de canais aberta por cima, um Voltar derrubava o player e o
@@ -11625,7 +11905,9 @@
         }
         return false;
       };
-      openPin('enter', cb);
+      /* 1.9.184: guarda quando o portao de adulto foi passado. Sem isso, sair do infantil
+         pedia a senha para abrir a lista de perfis e pedia de novo ao escolher o perfil. */
+      openPin('enter', function (ok) { if (ok) ADM_GATE_AT = Date.now(); if (cb) cb(ok); });
       return;
     }
     requirePin(cb);
@@ -12145,6 +12427,8 @@
       } else { foot.innerHTML = ''; }
     }
   }
+  /* 1.9.184: instante em que a senha de adulto foi aceita (portao do infantil) */
+  var ADM_GATE_AT = 0;
   function whoPick(id) {
     var pr = profObj(id);
     if (!pr) return;
@@ -12164,7 +12448,13 @@
       if (pr.kids) { go(); return; }
       openPinSet(pr, function (ok) { if (ok) go(); });
     };
-    if (isKids() && !pr.kids) { requireAdmPin(open); return; }
+    if (isKids() && !pr.kids) {
+      /* 1.9.184 (ele: "ta pedindo a senha 2 vezes, na segunda ela entra"): o portao ja foi
+         passado agora (ao abrir a lista de perfis), nao pede outra vez. */
+      if (ADM_GATE_AT && (Date.now() - ADM_GATE_AT) < 90000) { open(); return; }
+      requireAdmPin(open);
+      return;
+    }
     open();
   }
   function openProfiles() { $('prof').hidden = false; renderProfiles(); if (state.tv) setTimeout(function () { focusFirstIn('#prof'); }, 40); }
@@ -13501,9 +13791,39 @@
     if (ch.kind === 'series') return 'series';
     return 'live';
   }
+  /* 1.9.190 (ele: "pode criar um campo abaixo da caixa branca, com os 5 ultimos nomes
+     pesquisados"): guarda as 5 ultimas buscas e mostra em botoes abaixo da caixa. */
+  var K_GSREC = 'sinal.gsrec.v1';
+  function gsRecRead() {
+    try {
+      var a = JSON.parse(localStorage.getItem(K_GSREC) || '[]');
+      if (!Array.isArray(a)) return [];
+      return a.filter(function (x) { return typeof x === 'string' && x.trim(); }).slice(0, 5);
+    } catch (e) { return []; }
+  }
+  function gsRecRender() {
+    var box = $('gsRec');
+    if (!box) return;
+    var l = gsRecRead();
+    if (!l.length) { box.hidden = true; box.innerHTML = ''; return; }
+    var h = '';
+    for (var i = 0; i < l.length; i++) h += '<button class="btn" data-gsrec="' + esc(l[i]) + '">' + esc(l[i]) + '</button>';
+    box.innerHTML = h;
+    box.hidden = false;
+  }
+  function gsRecAdd(q) {
+    var t = String(q || '').trim();
+    if (!t) return;
+    var l = gsRecRead().filter(function (x) { return normalize(x) !== normalize(t); });
+    l.unshift(t);
+    l = l.slice(0, 5);
+    try { localStorage.setItem(K_GSREC, JSON.stringify(l)); } catch (e) {}
+    gsRecRender();
+  }
   function gsOpen() {
     var w = $('gsearch');
     if (!w) return;
+    try { gsRecRender(); } catch (eGR0) {}
     var i = $('gsIn');
     if (i) { i.value = ''; i.hidden = true; }
     var v = $('gsVal');
@@ -13517,7 +13837,28 @@
   function gsClose() {
     var w = $('gsearch');
     if (w) w.hidden = true;
+    /* 1.9.189 (ele: "quando sair da busca ela deve resetar o campo, deixar a busca livre,
+       pra nao ficar ocupando espaco/memoria"): zera texto, resultados e linhas guardadas.
+       A proxima busca comeca limpa. */
+    try {
+      var iG = $('gsIn'); if (iG) { iG.value = ''; iG.hidden = true; }
+      var vG = $('gsVal'); if (vG) vG.textContent = 'sem nome';
+      var rG = $('gsRes'); if (rG) rG.innerHTML = '';
+      GS_ROWS = {};
+    } catch (eGSC0) {}
     try { focusBack(); } catch (eGSC) {}
+  }
+  /* 1.9.192 (ele: "ela deve buscar aquele nome no titulo nao necessariamente na ordem"):
+     todas as palavras digitadas precisam aparecer no titulo, em qualquer ordem. */
+  function gsWordsHit(hay, q) {
+    var ws = String(q || '').split(/\s+/);
+    var achou = false;
+    for (var i = 0; i < ws.length; i++) {
+      if (!ws[i]) continue;
+      if (hay.indexOf(ws[i]) < 0) return false;
+      achou = true;
+    }
+    return achou;
   }
   function gsRun() {
     var el = $('gsIn');
@@ -13526,6 +13867,7 @@
     var box = $('gsRes');
     if (!box) return;
     if (q.length < 2) { box.innerHTML = '<p class="fine">Digite pelo menos 2 letras.</p>'; return; }
+    try { gsRecAdd(raw); } catch (eGR1) {}
     var out = { live: [], movie: [], series: [] }, seen = {};
     var src = state.channels || [];
     for (var i = 0; i < src.length; i++) {
@@ -13533,13 +13875,14 @@
       if (!ch || !ch.url) continue;
       try { if (state.hideBlocked && isBlockedByPage(ch.url)) continue; } catch (eGS1) {}
       try { if (adultHidden(ch)) continue; } catch (eGS2) {}
-      var hit = normalize(ch.name || '').indexOf(q) >= 0 || normalize(ch.tvgName || '').indexOf(q) >= 0;
-      if (!hit) {
-        try {
-          var sm = seriesMark(ch.name, ch.tvgName, ch.groupLabel);
-          if (sm && normalize(sm.title || '').indexOf(q) >= 0) hit = true;
-        } catch (eGS3) {}
-      }
+      /* 1.9.186 (ele: "a busca ta indo pra dentro dos episodios e buscando pelo nome; eu
+         preciso que ela busque apenas o titulo da serie"): em item de serie a busca olha
+         SO o titulo da serie - nome de episodio nao entra mais. */
+      var sm = null;
+      try { sm = seriesMark(ch.name, ch.tvgName, ch.groupLabel); } catch (eGS3) { sm = null; }
+      var hit;
+      if (sm && sm.title) hit = gsWordsHit(normalize(sm.title), q);
+      else hit = gsWordsHit(normalize(ch.name || ''), q) || gsWordsHit(normalize(ch.tvgName || ''), q);
       if (!hit) continue;
       var k = gsKindOf(ch);
       var label = String(ch.title || ch.name || '');
@@ -13567,7 +13910,7 @@
         try { cv = ch.logo ? covSrc(ch.logo) : artOfItem(ch); } catch (eGSR1) { cv = ''; }
         h += '<button class="gscard" data-gs="' + k + ':' + i + '">' +
           '<span class="gsimg">' + (cv
-            ? '<img src="' + esc(cv) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
+            ? '<img src="' + esc(cv) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!(window.__cvr&&window.__cvr(this))){this.style.display=\'none\'}">'
             : '<span class="bph">' + esc(String(ch.title || ch.name || '?').slice(0, 1)) + '</span>') + '</span>' +
           '<span class="gsname">' + esc(String(ch.title || ch.name || '?').slice(0, 42)) + '</span></button>';
       }

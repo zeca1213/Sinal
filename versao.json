@@ -1,8 +1,8 @@
 {
- "version": "1.9.182",
- "versionCode": 190,
+ "version": "1.9.200",
+ "versionCode": 207,
  "minVersion": "1.9.162",
  "apk": "https://zeca1213.github.io/Sinal/sinal.apk",
- "notes": "Toque longo do OK agora só favorita: não abre mais o filme. Nas séries, só um cartão fica marcado, as capas que faltavam aparecem e a busca virou uma janela própria (lupa antes do Sorteio, resultados em TV, Filmes e Séries; o Buscar/limpar saiu da linha Categorias). Canal de TV abre com um clique. Em Listas > Adicionar lista entrou também \"Adicionar pelo QR Code\". No perfil que não é o Adm, \"Esqueci a senha\" mostra só o aviso para falar com o administrador. O aviso de atualização não fica mais atrás da senha do perfil.",
+ "notes": "Capas das séries: voltaram a carregar e bem mais rápido (a busca do título agora ignora o lixo de temporada, uma consulta por série em vez de três, e a imagem tem um segundo caminho pelo servidor se o provedor barrar). Filmes e Séries podem ser ordenados pela nota do TMDB - botão \"Nota TMDB\" na linha de categorias, já ligado; quem não tem nota no TMDB vai para o fim, e a lista de notas é atualizada uma vez por dia em segundo plano. Canal de TV abre com um OK. Dupla senha depois de atualizar: corrigida. Perfil: o botão do perfil foi para o fim da barra. Busca: só pelo título da série, por partes do nome em qualquer ordem e sem acento; Voltar fecha a busca e cai na tela inicial; o campo limpa ao sair; as 5 últimas buscas ficam guardadas logo abaixo da caixa. \"Esqueci a senha\" no perfil que não é Adm mostra só o aviso para falar com o administrador. \"Adicionar pelo QR Code\" em Listas. O aviso de atualização não fica mais atrás da senha. O aviso de carregando agora é uma passada só. O instalador baixado é apagado do cache depois que a versão nova está rodando.",
  "size": "413 KB"
 }

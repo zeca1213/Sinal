@@ -127,10 +127,20 @@ function withCors(r) {
   return out;
 }
 
+function cacheKeyOf(env, tag, path, realUrl) {
+  return new Request('https://sinal-cache.local/' + tag + '/' + path + '?' + new URL(realUrl).searchParams.toString().replace(String(env.TMDB_KEY || env.OPENSUBS_KEY || ''), 'k'), { method: 'GET' });
+}
+/* 1.9.195: le o que ja esta guardado sem cobrar limite de IP */
+async function cachePeek(env, tag, path, realUrl) {
+  try {
+    if (typeof caches === 'undefined' || !caches.default) return null;
+    return await caches.default.match(cacheKeyOf(env, tag, path, realUrl));
+  } catch (e) { return null; }
+}
 async function cached(env, req, tag, path, realUrl, ttl, headers) {
   /* no Node (teste local) nao existe caches.default: segue sem cache */
   const cache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null;
-  const key = new Request('https://sinal-cache.local/' + tag + '/' + path + '?' + new URL(realUrl).searchParams.toString().replace(String(env.TMDB_KEY || env.OPENSUBS_KEY || ''), 'k'), { method: 'GET' });
+  const key = cacheKeyOf(env, tag, path, realUrl);
   let hit = cache ? await cache.match(key) : null;
   if (hit) return withCors(hit);
   let r;
@@ -841,6 +851,69 @@ export default {
           'access-control-allow-origin': '*'
         } });
       }
+      /* ---------------- imagem do TMDB pelo rele (1.9.195) --------------
+         As series da lista dele nao trazem tvg-logo: a capa vem do TMDB. Se o provedor
+         dele bloquear/derrubar o image.tmdb.org, o cartao pede a mesma imagem por aqui. */
+      if (p.startsWith('/img/')) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error: 'metodo' });
+        const ip = req.headers.get('cf-connecting-ip') || 'x';
+        const path = p.slice(5);
+        if (!/^t\/p\/(w\d+|h\d+|original)\/[A-Za-z0-9]+\.(jpg|jpeg|png|webp)$/.test(path)) return json(404, { error: 'caminho' });
+        const peekImg = await cachePeek(env, 'img', path, 'https://image.tmdb.org/' + path);
+        if (peekImg) return withCors(peekImg);
+        if (!rateMem(ip, 900, 'img')) return json(429, { error: 'muitas' });
+        return cached(env, req, 'img', path, 'https://image.tmdb.org/' + path, 604800, {});
+      }
+      /* ---------------- mapa de notas do TMDB (1.9.198) ----------------
+         Ele pediu: "ordem dos filmes e series pela classificacao do TMDB". O app pede
+         este mapa uma vez por dia, em segundo plano, e ordena na propria tela. Baixa
+         algumas paginas dos mais bem avaliados (pt-BR) e devolve titulo -> nota. */
+      if (p === '/top/map' || p.startsWith('/top/map')) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error: 'metodo' });
+        if (!env.TMDB_KEY) return json(503, { error: 'sem_chave' });
+        const ip = req.headers.get('cf-connecting-ip') || 'x';
+        const type = url.searchParams.get('type') === 'movie' ? 'movie' : 'tv';
+        const pages = Math.min(120, Math.max(10, parseInt(url.searchParams.get('pages') || '60', 10) || 60));
+        const peekTop = await cachePeek(env, 'topmap', type + '-' + pages, 'https://top.local/' + type);
+        if (peekTop) return withCors(peekTop);
+        if (!rateMem(ip, 8, 'topmap')) return json(429, { error: 'muitas' });
+        const kT = String(env.TMDB_KEY || '');
+        const jwt = /^eyJ[\w-]*\.[\w-]+\./.test(kT);
+        const hT = {};
+        if (jwt) hT.authorization = 'Bearer ' + kT;
+        const apiBase = 'https://api.themoviedb.org/3/discover/' + type +
+          '?sort_by=vote_average.desc&vote_count.gte=20&include_adult=false&language=pt-BR&page=';
+        const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+        const map = {};
+        for (let pg = 1; pg <= pages; pg += 6) {
+          const lote = [];
+          for (let q = pg; q < pg + 6 && q <= pages; q++) lote.push(q);
+          const rs = await Promise.all(lote.map(async q => {
+            try {
+              const u = apiBase + q + (jwt ? '' : '&api_key=' + encodeURIComponent(kT));
+              const r = await fetch(u, { headers: hT });
+              if (!r.ok) return [];
+              const j = await r.json();
+              return (j && j.results) || [];
+            } catch (e) { return []; }
+          }));
+          for (const arr of rs) {
+            for (const it of arr) {
+              const v = (typeof it.vote_average === 'number') ? it.vote_average : 0;
+              if (!v) continue;
+              const rv = Math.round(v * 10) / 10;
+              for (const nm of [it.name, it.title, it.original_name, it.original_title]) {
+                const k2 = norm(nm);
+                if (k2 && !(map[k2] >= rv)) map[k2] = rv;
+              }
+            }
+          }
+        }
+        const body = JSON.stringify({ type: type, n: Object.keys(map).length, map: map });
+        const out = new Response(body, { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' } });
+        try { if (typeof caches !== 'undefined' && caches.default) await caches.default.put(cacheKeyOf(env, 'topmap', type + '-' + pages, 'https://top.local/' + type), out.clone()); } catch (e) {}
+        return withCors(out);
+      }
       /* ---------------- repasse do TMDB e do OpenSubtitles (1.9.160) ----------------
          As chaves ficam aqui como secrets (TMDB_KEY, OPENSUBS_KEY) e nunca vao para
          o site nem para o APK. Nada e registrado em log: o limite e so um contador
@@ -851,7 +924,6 @@ export default {
         if (!TMDB_OK.some(r => r.test(path))) return json(404, { error: 'caminho' });
         if (!env.TMDB_KEY) return json(503, { error: 'sem_chave' });
         const ip = req.headers.get('cf-connecting-ip') || 'x';
-        if (!rateMem(ip, 240, 'tmdb')) return json(429, { error: 'muitas' });
         const u = new URL('https://api.themoviedb.org/3/' + path);
         url.searchParams.forEach((v, k) => { if (k !== 'api_key') u.searchParams.set(k, v); });
         if (!u.searchParams.get('language')) u.searchParams.set('language', 'pt-BR');
@@ -862,6 +934,13 @@ export default {
         const hT = {};
         if (jwt) hT.authorization = 'Bearer ' + kT;
         else u.searchParams.set('api_key', kT);
+        /* 1.9.195 (ele: "nas series muitas capas nao abrem"): o limite por IP vinha
+           ANTES do cache, entao navegar rapido pelas series dava 429 e a capa nao
+           entrava, mesmo com a resposta ja guardada. Agora o que esta guardado sai
+           do cache sem contar, e o teto subiu de 240 para 600 por minuto. */
+        const peek = await cachePeek(env, 'tmdb', path, u.toString());
+        if (peek) return withCors(peek);
+        if (!rateMem(ip, 600, 'tmdb')) return json(429, { error: 'muitas' });
         const ttl = /^(search|discover|trending|find)/.test(path) ? 21600 : 86400;
         return cached(env, req, 'tmdb', path, u.toString(), ttl, hT);
       }

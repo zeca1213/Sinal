@@ -30,6 +30,7 @@ http.createServer(async (req, res) => {
   }), env);
   } catch (e) { res.writeHead(500, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(JSON.stringify({ error: String(e && e.message || e) })); return; }
   const txt = await r.text();
+  if (process.env.LOGREQ) console.log(new Date().toISOString().slice(11,23), req.method, req.url.slice(0,110), r.status, txt.length);
   const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type,authorization', 'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS' };
   const ct = r.headers.get('content-type'); if (ct) h['content-type'] = ct;
   const cc = r.headers.get('cache-control'); if (cc) h['cache-control'] = cc;
